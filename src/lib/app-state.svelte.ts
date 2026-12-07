@@ -505,6 +505,17 @@ class AppState {
   }
 
   /**
+   * Recarga solo los permisos Android, sin tocar el formulario parental.
+   */
+  loadParentalPermissions = async () => {
+    try {
+      this.parentalPermissions = await invoke<ParentalPermissions>("get_parental_permissions")
+    } catch {
+      // sin puente nativo disponible
+    }
+  }
+
+  /**
    * Guarda la configuracion parental desde el formulario adulto.
    * Sincroniza con la nube si hay sesion activa.
    * @param e - Evento del formulario

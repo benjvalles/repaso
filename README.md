@@ -306,6 +306,8 @@ Permisos necesarios en el dispositivo:
 3. Acceso de uso: Ajustes > Apps > Acceso especial > Acceso de uso > Mates.
 4. Android 13+: en la información de la app, menú de tres puntos > Permitir ajustes restringidos.
 
+La pestaña Control parental incluye un asistente que muestra el estado de cada permiso, abre el ajuste correspondiente y se actualiza al volver a la app.
+
 Los archivos nativos del control parental viven en `src-tauri/gen/android/`. Si se regenera `gen/android` (borrar carpeta + `pnpm android:init`), hay que volver a aplicar las modificaciones de `AndroidManifest.xml`, `strings.xml`, `MainActivity.kt`, `proguard-rules.pro` y los archivos `ParentalBlockService.kt`, `ParentalBridge.java`, `accessibility_service_config.xml` y `overlay_bloqueo.xml`.
 
 ## Arquitectura

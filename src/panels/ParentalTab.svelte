@@ -7,13 +7,104 @@
   let status = $derived(appState.parentalStatus)
   let permissions = $derived(appState.parentalPermissions)
   let limit = $derived(Number(appState.parentalForm.daily_limit_minutes))
+  let completedRequired = $derived(
+    Number(permissions.accessibility) + Number(permissions.overlay)
+  )
+  let requiredReady = $derived(permissions.accessibility && permissions.overlay)
 
   onMount(() => {
     appState.loadParental()
+    const refresh = () => {
+      if (document.visibilityState === "visible") {
+        appState.loadParentalPermissions()
+      }
+    }
+    const timer = setInterval(refresh, 2000)
+    document.addEventListener("visibilitychange", refresh)
+    window.addEventListener("focus", refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", refresh)
+      window.removeEventListener("focus", refresh)
+    }
   })
 </script>
 
 <section class="parental-tab">
+  <section class="card wizard-card">
+    <div class="wizard-head">
+      <div>
+        <h3>Configuracion de permisos</h3>
+        <p class="wizard-summary" class:ready={requiredReady}>
+          {#if requiredReady && permissions.usage}
+            Todo listo: los 3 permisos estan concedidos.
+          {:else if requiredReady}
+            Permisos obligatorios listos. El acceso de uso es opcional.
+          {:else}
+            {completedRequired} de 2 permisos obligatorios concedidos.
+          {/if}
+        </p>
+      </div>
+      <button class="secondary small" type="button" onclick={() => appState.loadParentalPermissions()}>Actualizar</button>
+    </div>
+
+    {#if status?.enabled && !requiredReady}
+      <p class="alert error">El control esta activado, pero sin estos permisos no bloqueara apps.</p>
+    {/if}
+
+    <div class="wizard-steps">
+      <div class="wizard-step" class:done={permissions.accessibility}>
+        <span class="step-number">1</span>
+        <div class="step-info">
+          <strong>Accesibilidad</strong>
+          <span>Mide el uso de las apps y muestra el bloqueo. Busca "Control parental de Mates" en la lista.</span>
+        </div>
+        <span class="step-status" class:ok={permissions.accessibility} class:pending={!permissions.accessibility}>
+          {permissions.accessibility ? "Concedido" : "Pendiente"}
+        </span>
+        <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("accessibility")}>Abrir</button>
+      </div>
+
+      <div class="wizard-step" class:done={permissions.overlay}>
+        <span class="step-number">2</span>
+        <div class="step-info">
+          <strong>Dibujar sobre otras apps</strong>
+          <span>Permite mostrar la pantalla de bloqueo sobre otras apps.</span>
+        </div>
+        <span class="step-status" class:ok={permissions.overlay} class:pending={!permissions.overlay}>
+          {permissions.overlay ? "Concedido" : "Pendiente"}
+        </span>
+        <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("overlay")}>Abrir</button>
+      </div>
+
+      <div class="wizard-step" class:done={permissions.usage}>
+        <span class="step-number">3</span>
+        <div class="step-info">
+          <strong>Acceso de uso <span class="optional">(recomendado)</span></strong>
+          <span>Ayuda a detectar la app en primer plano si Android no lo indica. Busca Mates en la lista.</span>
+        </div>
+        <span class="step-status" class:ok={permissions.usage} class:optional={!permissions.usage}>
+          {permissions.usage ? "Concedido" : "Opcional"}
+        </span>
+        <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("usage")}>Abrir</button>
+      </div>
+
+      <div class="wizard-step" class:done={permissions.restricted}>
+        <span class="step-number">4</span>
+        <div class="step-info">
+          <strong>Ajustes restringidos <span class="optional">(Android 13+)</span></strong>
+          <span>Solo si Android no te deja activar la accesibilidad. En la info de la app: menu de tres puntos > Permitir ajustes restringidos.</span>
+        </div>
+        <span class="step-status" class:ok={permissions.restricted} class:pending={!permissions.restricted}>
+          {permissions.restricted ? "Concedido" : "Revisar"}
+        </span>
+        <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("restricted")}>Abrir</button>
+      </div>
+    </div>
+
+    <p class="hint">Despues de cambiar un permiso, vuelve a Mates. El estado se actualiza automaticamente.</p>
+  </section>
+
   <form class="card stack" onsubmit={(e) => appState.saveParentalConfig(e)}>
     <h3>Control parental</h3>
 
@@ -75,53 +166,105 @@
       </p>
     </section>
   {/if}
-
-  <section class="card">
-    <div class="permissions-header">
-      <h3>Permisos de Android</h3>
-      <button class="secondary small" type="button" onclick={() => appState.loadParental()}>Actualizar</button>
-    </div>
-
-    <div class="permission-row">
-      <span>Servicio de accesibilidad</span>
-      <strong class:ok={permissions.accessibility} class:pending={!permissions.accessibility}>
-        {permissions.accessibility ? "Concedido" : "Pendiente"}
-      </strong>
-      <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("accessibility")}>Abrir</button>
-    </div>
-
-    <div class="permission-row">
-      <span>Dibujar sobre otras apps</span>
-      <strong class:ok={permissions.overlay} class:pending={!permissions.overlay}>
-        {permissions.overlay ? "Concedido" : "Pendiente"}
-      </strong>
-      <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("overlay")}>Abrir</button>
-    </div>
-
-    <div class="permission-row">
-      <span>Acceso de uso</span>
-      <strong class:ok={permissions.usage} class:pending={!permissions.usage}>
-        {permissions.usage ? "Concedido" : "Pendiente"}
-      </strong>
-      <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("usage")}>Abrir</button>
-    </div>
-
-    <div class="permission-row">
-      <span>Ajustes restringidos (Android 13+)</span>
-      <strong class:ok={permissions.restricted} class:pending={!permissions.restricted}>
-        {permissions.restricted ? "Concedido" : "Pendiente"}
-      </strong>
-      <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("restricted")}>Abrir</button>
-    </div>
-
-    <p class="hint">Si el APK se instalo manualmente en Android 13 o superior, abre la informacion de la app y elige "Permitir ajustes restringidos" antes de activar la accesibilidad.</p>
-  </section>
 </section>
 
 <style>
   .parental-tab {
     display: grid;
     gap: 16px;
+  }
+
+  .wizard-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .wizard-head h3 {
+    margin: 0;
+  }
+
+  .wizard-summary {
+    margin: 6px 0 0;
+    color: #607086;
+    font-size: 0.9rem;
+  }
+
+  .wizard-summary.ready {
+    color: #2f7d52;
+    font-weight: 700;
+  }
+
+  .wizard-steps {
+    display: grid;
+    gap: 10px;
+  }
+
+  .wizard-step {
+    display: grid;
+    grid-template-columns: 32px 1fr auto auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #f8fafc;
+  }
+
+  .wizard-step.done {
+    border-color: #b7e1c1;
+    background: #eef8f0;
+  }
+
+  .step-number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #e6eef5;
+    color: #243044;
+    font-weight: 700;
+  }
+
+  .wizard-step.done .step-number {
+    background: #2f7d52;
+    color: #ffffff;
+  }
+
+  .step-info {
+    display: grid;
+    gap: 2px;
+  }
+
+  .step-info span {
+    color: #607086;
+    font-size: 0.85rem;
+  }
+
+  .optional {
+    color: #607086;
+    font-weight: 400;
+  }
+
+  .step-status {
+    font-size: 0.85rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .step-status.ok {
+    color: #2f7d52;
+  }
+
+  .step-status.pending {
+    color: #b94747;
+  }
+
+  .step-status.optional {
+    color: #607086;
   }
 
   .toggle-row {
@@ -185,32 +328,6 @@
     font-weight: 700;
   }
 
-  .permission-row {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .permissions-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .permissions-header h3 {
-    margin: 0;
-  }
-
-  .permission-row strong.ok {
-    color: #2f7d52;
-  }
-
-  .permission-row strong.pending {
-    color: #b94747;
-  }
-
   .hint {
     margin: 0;
     color: #607086;
@@ -218,11 +335,20 @@
   }
 
   @media (max-width: 640px) {
-    .permission-row {
-      grid-template-columns: 1fr auto;
+    .wizard-head {
+      flex-direction: column;
+      align-items: stretch;
     }
 
-    .permission-row button {
+    .wizard-head button {
+      align-self: flex-end;
+    }
+
+    .wizard-step {
+      grid-template-columns: 32px 1fr auto;
+    }
+
+    .wizard-step button {
       grid-column: 1 / -1;
     }
   }

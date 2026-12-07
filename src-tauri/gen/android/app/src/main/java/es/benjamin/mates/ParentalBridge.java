@@ -2,6 +2,7 @@ package es.benjamin.mates;
 
 import android.app.Activity;
 import android.app.AppOpsManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -211,11 +212,29 @@ public final class ParentalBridge {
                     Uri.parse("package:" + context.getPackageName())
                 );
                 break;
+            case "accessibility":
+                intent = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS");
+                intent.putExtra(
+                    Intent.EXTRA_COMPONENT_NAME,
+                    new ComponentName(context, ParentalBlockService.class)
+                );
+                if (intent.resolveActivity(context.getPackageManager()) == null) {
+                    intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                }
+                break;
             default:
                 intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
                 break;
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(intent);
+        try {
+            context.startActivity(intent);
+        } catch (Exception exception) {
+            if ("accessibility".equals(kind)) {
+                Intent fallback = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(fallback);
+            }
+        }
     }
 }
