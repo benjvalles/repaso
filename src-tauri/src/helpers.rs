@@ -4,6 +4,8 @@ use argon2::Argon2;
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
+use std::time::Duration;
+use uuid::Uuid;
 
 use crate::models::*;
 
@@ -18,6 +20,8 @@ use crate::models::*;
 /// * `Ok(())` si el esquema se creo correctamente.
 /// * `Err(String)` si ocurrio un error SQL.
 pub fn setup_database(db: &Connection) -> Result<(), String> {
+    db.busy_timeout(Duration::from_secs(3))
+        .map_err(|err| format!("No se pudo configurar SQLite: {err}"))?;
     db.execute_batch(
         "PRAGMA foreign_keys = ON;
 
@@ -137,6 +141,14 @@ pub fn setup_database(db: &Connection) -> Result<(), String> {
             period TEXT NOT NULL,
             report_data TEXT NOT NULL,
             generated_at TEXT NOT NULL
+         );
+
+         CREATE TABLE IF NOT EXISTS parental_bonus_log (
+            id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            minutes INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            created_at TEXT NOT NULL
          );",
     ).map_err(|err| format!("No se pudo preparar SQLite: {err}"))?;
     ensure_profile_manual_prompt_column(db)?;
@@ -286,6 +298,176 @@ pub fn set_setting(db: &Connection, key: &str, value: &str) -> Result<(), String
         params![key, value, now],
     ).map_err(|err| format!("No se pudo guardar la configuracion: {err}"))?;
     Ok(())
+}
+
+/// Devuelve la fecha local actual en formato `YYYY-MM-DD`.
+pub fn local_today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// Lee un valor numerico de `app_settings` y devuelve 0 si no existe o es invalido.
+fn read_seconds_setting(db: &Connection, key: &str) -> Result<u64, String> {
+    Ok(get_setting(db, key)?.and_then(|value| value.parse::<u64>().ok()).unwrap_or(0))
+}
+
+/// Garantiza que el estado parental del dia actual exista.
+///
+/// Si la fecha guardada no es hoy, reinicia el consumo y el bonus del dia.
+///
+/// # Argumentos
+///
+/// * `db` - Conexion a la base de datos SQLite.
+///
+/// # Retorna
+///
+/// * `Ok(())` si el estado quedo inicializado.
+/// * `Err(String)` si fallo la lectura o escritura de la configuracion.
+pub fn ensure_parental_today(db: &Connection) -> Result<(), String> {
+    let today = local_today();
+    let stored = get_setting(db, PARENTAL_DATE_KEY)?;
+    if stored.is_none() {
+        let configured = get_setting(db, PARENTAL_ENABLED_KEY)?.is_some()
+            || get_setting(db, PARENTAL_LIMIT_KEY)?.is_some();
+        if !configured {
+            return Ok(());
+        }
+    }
+    if stored.as_deref() != Some(today.as_str()) {
+        set_setting(db, PARENTAL_DATE_KEY, &today)?;
+        set_setting(db, PARENTAL_USED_KEY, "0")?;
+        set_setting(db, PARENTAL_BONUS_KEY, "0")?;
+    }
+    Ok(())
+}
+
+/// Lee la configuracion del control parental desde `app_settings`.
+///
+/// # Argumentos
+///
+/// * `db` - Conexion a la base de datos SQLite.
+///
+/// # Retorna
+///
+/// * `Ok(ParentalConfig)` con el estado actual de la configuracion.
+/// * `Err(String)` si fallo la consulta.
+pub fn load_parental_config(db: &Connection) -> Result<ParentalConfig, String> {
+    let enabled = get_setting(db, PARENTAL_ENABLED_KEY)?.as_deref() == Some("true");
+    let daily_limit_minutes = get_setting(db, PARENTAL_LIMIT_KEY)?
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(PARENTAL_DEFAULT_LIMIT_MINUTES);
+    let updated_at: String = db.query_row(
+        "SELECT COALESCE(MAX(updated_at), '') FROM app_settings WHERE key IN (?1, ?2)",
+        params![PARENTAL_ENABLED_KEY, PARENTAL_LIMIT_KEY],
+        |row| row.get(0),
+    ).map_err(|err| format!("No se pudo leer la configuracion parental: {err}"))?;
+    Ok(ParentalConfig {
+        enabled,
+        daily_limit_minutes,
+        updated_at,
+    })
+}
+
+/// Calcula el estado parental del dia actual.
+///
+/// # Argumentos
+///
+/// * `db` - Conexion a la base de datos SQLite.
+///
+/// # Retorna
+///
+/// * `Ok(ParentalStatus)` con el tiempo consumido, bonus y bloqueo.
+/// * `Err(String)` si fallo la consulta.
+pub fn load_parental_status(db: &Connection) -> Result<ParentalStatus, String> {
+    ensure_parental_today(db)?;
+    let config = load_parental_config(db)?;
+    let used_seconds = read_seconds_setting(db, PARENTAL_USED_KEY)?;
+    let bonus_seconds = read_seconds_setting(db, PARENTAL_BONUS_KEY)?;
+    let total_seconds = config.daily_limit_minutes as u64 * 60 + bonus_seconds;
+    let remaining_seconds = total_seconds.saturating_sub(used_seconds);
+    Ok(ParentalStatus {
+        date: local_today(),
+        enabled: config.enabled,
+        daily_limit_minutes: config.daily_limit_minutes,
+        used_seconds,
+        bonus_seconds,
+        remaining_seconds,
+        blocked: config.enabled && remaining_seconds == 0,
+    })
+}
+
+/// Suma segundos de uso al estado parental de hoy.
+///
+/// No hace nada si el control parental esta desactivado.
+///
+/// # Argumentos
+///
+/// * `db` - Conexion a la base de datos SQLite.
+/// * `seconds` - Segundos a sumar.
+///
+/// # Retorna
+///
+/// * `Ok(())` si se actualizo el consumo.
+/// * `Err(String)` si fallo la consulta.
+#[allow(dead_code)]
+pub fn add_parental_usage_seconds(db: &Connection, seconds: u64) -> Result<(), String> {
+    if seconds == 0 || !load_parental_config(db)?.enabled {
+        return Ok(());
+    }
+    ensure_parental_today(db)?;
+    let used = read_seconds_setting(db, PARENTAL_USED_KEY)? + seconds;
+    set_setting(db, PARENTAL_USED_KEY, &used.to_string())
+}
+
+/// Reinicia el consumo parental del dia actual sin tocar el bonus.
+///
+/// # Argumentos
+///
+/// * `db` - Conexion a la base de datos SQLite.
+///
+/// # Retorna
+///
+/// * `Ok(())` si se reinicio el consumo.
+/// * `Err(String)` si fallo la consulta.
+pub fn reset_parental_usage_today(db: &Connection) -> Result<(), String> {
+    ensure_parental_today(db)?;
+    set_setting(db, PARENTAL_USED_KEY, "0")
+}
+
+/// Concede el bonus parental si la sesion se completo con mas de 5 aciertos.
+///
+/// El bonus es de 60 minutos si el tiempo estaba agotado y de 30 minutos si no.
+///
+/// # Argumentos
+///
+/// * `db` - Conexion a la base de datos SQLite.
+/// * `session_id` - Sesion que acaba de terminar.
+/// * `correct_count` - Aciertos totales de la sesion.
+/// * `total_questions` - Preguntas totales de la sesion.
+///
+/// # Retorna
+///
+/// * `Ok(Some(minutos))` si se concedio bonus.
+/// * `Ok(None)` si no aplicaba.
+/// * `Err(String)` si fallo la escritura.
+pub fn grant_parental_bonus_if_earned(
+    db: &Connection,
+    session_id: &str,
+    correct_count: u8,
+    total_questions: u8,
+) -> Result<Option<u64>, String> {
+    if total_questions != 10 || correct_count <= 5 || !load_parental_config(db)?.enabled {
+        return Ok(None);
+    }
+    ensure_parental_today(db)?;
+    let status = load_parental_status(db)?;
+    let minutes = if status.blocked { 60 } else { 30 };
+    let bonus = status.bonus_seconds + minutes * 60;
+    set_setting(db, PARENTAL_BONUS_KEY, &bonus.to_string())?;
+    db.execute(
+        "INSERT INTO parental_bonus_log (id, session_id, minutes, date, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![Uuid::new_v4().to_string(), session_id, minutes, status.date, Utc::now().to_rfc3339()],
+    ).map_err(|err| format!("No se pudo registrar el bonus parental: {err}"))?;
+    Ok(Some(minutes))
 }
 
 /// Construye un `Profile` desde una fila de la tabla `profiles`.
@@ -1123,4 +1305,57 @@ pub fn get_concept_stats_for_profile(db: &rusqlite::Connection, profile_id: &str
         stats.push(row?);
     }
     Ok(stats)
+}
+
+#[cfg(test)]
+mod parental_tests {
+    use super::*;
+
+    /// Prepara una base de datos en memoria con el control parental bloqueado o activo.
+    fn parental_db(used_seconds: u64) -> Connection {
+        let db = Connection::open_in_memory().expect("base de datos en memoria");
+        setup_database(&db).expect("esquema");
+        set_setting(&db, PARENTAL_ENABLED_KEY, "true").expect("enabled");
+        set_setting(&db, PARENTAL_LIMIT_KEY, "60").expect("limit");
+        set_setting(&db, PARENTAL_DATE_KEY, &local_today()).expect("date");
+        set_setting(&db, PARENTAL_USED_KEY, &used_seconds.to_string()).expect("used");
+        set_setting(&db, PARENTAL_BONUS_KEY, "0").expect("bonus");
+        db
+    }
+
+    #[test]
+    fn concede_una_hora_si_el_tiempo_esta_agotado() {
+        let db = parental_db(3600);
+
+        let granted = grant_parental_bonus_if_earned(&db, "sesion-1", 6, 10).unwrap();
+
+        assert_eq!(granted, Some(60));
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.bonus_seconds, 3600);
+        assert_eq!(status.remaining_seconds, 3600);
+        assert!(!status.blocked);
+    }
+
+    #[test]
+    fn concede_media_hora_si_queda_tiempo() {
+        let db = parental_db(0);
+
+        let granted = grant_parental_bonus_if_earned(&db, "sesion-2", 7, 10).unwrap();
+
+        assert_eq!(granted, Some(30));
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.bonus_seconds, 1800);
+    }
+
+    #[test]
+    fn no_concede_bonus_con_cinco_aciertos() {
+        let db = parental_db(3600);
+
+        let granted = grant_parental_bonus_if_earned(&db, "sesion-3", 5, 10).unwrap();
+
+        assert_eq!(granted, None);
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.bonus_seconds, 0);
+        assert!(status.blocked);
+    }
 }

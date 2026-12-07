@@ -7,6 +7,7 @@
   import DashboardTab from "./dashboard/DashboardTab.svelte"
   import ProfessionalTab from "./professional/ProfessionalTab.svelte"
   import CloudTab from "./CloudTab.svelte"
+  import ParentalTab from "./ParentalTab.svelte"
 </script>
 
 <section class="panel adult-zone">
@@ -22,6 +23,9 @@
     <button class:active={appState.adultTab === "dashboard"} type="button" onclick={() => { appState.adultTab = "dashboard"; if (appState.dashboardProfileId) appState.loadDashboard() }}>Dashboard</button>
     <button class:active={appState.adultTab === "cloud"} type="button" onclick={() => { appState.adultTab = "cloud"; appState.loadCloudStatus() }}>Nube</button>
     <button class:active={appState.adultTab === "professional"} type="button" onclick={() => { appState.adultTab = "professional"; appState.loadProfessionalData() }}>Profesional</button>
+    {#if appState.isAndroid}
+      <button class:active={appState.adultTab === "parental"} type="button" onclick={() => appState.adultTab = "parental"}>Control parental</button>
+    {/if}
   </div>
 
   {#if appState.adultTab === "profiles"}
@@ -36,5 +40,7 @@
     <CloudTab />
   {:else if appState.adultTab === "professional"}
     <ProfessionalTab />
+  {:else if appState.adultTab === "parental" && appState.isAndroid}
+    <ParentalTab />
   {/if}
 </section>

@@ -18,6 +18,12 @@
 
   let cs = $derived(appState.cloudStatus)
 
+  $effect(() => {
+    if (appState.isAndroid && (appState.view === "child_select" || appState.view === "child_session")) {
+      appState.loadParentalStatus()
+    }
+  })
+
   onMount(async () => {
     const locale = navigator.language || "es-ES"
     await invoke("set_locale", { locale })
@@ -73,6 +79,7 @@
         profiles={appState.status?.profiles ?? []}
         selectedProfileId={appState.selectedProfileId}
         selectedSubject={appState.selectedSubject}
+        parentalStatus={appState.parentalStatus}
         {courseLabel}
         onSelectProfile={(id: string) => appState.selectProfile(id)}
         onSelectSubject={(subject) => appState.selectedSubject = subject}
@@ -88,6 +95,7 @@
         explanationData={appState.explanationData}
         isLoadingExplanation={appState.isLoadingExplanation}
         isSubmitting={appState.isSubmitting}
+        parentalStatus={appState.parentalStatus}
         onSubmit={(answer: string) => {
           appState.studentAnswer = answer
           appState.submitAnswer()

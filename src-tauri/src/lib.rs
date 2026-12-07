@@ -3,6 +3,8 @@ mod email;
 mod helpers;
 mod llm;
 mod models;
+#[cfg(target_os = "android")]
+mod parental_android;
 
 use std::fs;
 use std::sync::Mutex;
@@ -604,6 +606,17 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
             "UPDATE sessions SET questions_answered = ?1, correct_count = ?2, current_question_index = ?3, status = ?4 WHERE id = ?5",
             params![new_answered, new_correct, new_index, new_status, request.session_id],
         ).map_err(|err| format!("No se pudo actualizar la sesion: {err}"))?;
+
+        if finished {
+            if let Err(err) = grant_parental_bonus_if_earned(
+                &db,
+                &request.session_id,
+                new_correct,
+                session.total_questions,
+            ) {
+                eprintln!("[parental] No se pudo conceder el bonus: {err}");
+            }
+        }
 
         let profile = if !finished {
             Some(get_profile_by_id(&db, &session.profile_id)?)
@@ -1605,6 +1618,111 @@ fn get_tutor_dashboard(tutor_user_id: String, state: State<'_, AppState>) -> Res
     })
 }
 
+// ==================== PARENTAL ====================
+
+#[tauri::command]
+/// Devuelve la configuracion del control parental.
+///
+/// # Parámetros
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// Configuracion parental actual (`ParentalConfig`).
+fn get_parental_config(state: State<'_, AppState>) -> Result<ParentalConfig, String> {
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    load_parental_config(&db)
+}
+
+#[tauri::command]
+/// Guarda la configuracion del control parental. Requiere la zona adulta desbloqueada.
+///
+/// # Parámetros
+/// - `request`: Estado del control y limite diario en minutos.
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// La configuracion guardada.
+fn set_parental_config(request: SetParentalConfigRequest, state: State<'_, AppState>) -> Result<ParentalConfig, String> {
+    require_adult_unlocked(&state)?;
+    if !(5..=1440).contains(&request.daily_limit_minutes) {
+        return Err("El limite diario debe estar entre 5 y 1440 minutos".to_string());
+    }
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    set_setting(&db, PARENTAL_ENABLED_KEY, if request.enabled { "true" } else { "false" })?;
+    set_setting(&db, PARENTAL_LIMIT_KEY, &request.daily_limit_minutes.to_string())?;
+    ensure_parental_today(&db)?;
+    load_parental_config(&db)
+}
+
+#[tauri::command]
+/// Devuelve el estado parental del dia: consumo, bonus, restante y bloqueo.
+///
+/// # Parámetros
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// Estado parental actual (`ParentalStatus`).
+fn get_parental_status(state: State<'_, AppState>) -> Result<ParentalStatus, String> {
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    load_parental_status(&db)
+}
+
+#[tauri::command]
+/// Reinicia el consumo parental de hoy. Requiere la zona adulta desbloqueada.
+///
+/// # Parámetros
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// El estado parental actualizado.
+fn reset_parental_time(state: State<'_, AppState>) -> Result<ParentalStatus, String> {
+    require_adult_unlocked(&state)?;
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    reset_parental_usage_today(&db)?;
+    load_parental_status(&db)
+}
+
+#[tauri::command]
+/// Devuelve el estado de los permisos Android necesarios para el control parental.
+///
+/// # Retorna
+/// Estado de accesibilidad, overlay, acceso de uso y ajustes restringidos.
+fn get_parental_permissions() -> Result<ParentalPermissions, String> {
+    #[cfg(target_os = "android")]
+    {
+        return Ok(parental_android::permissions());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(ParentalPermissions {
+            android: false,
+            accessibility: false,
+            overlay: false,
+            usage: false,
+            restricted: false,
+        })
+    }
+}
+
+#[tauri::command]
+/// Abre la pantalla de ajustes de Android indicada.
+///
+/// # Parámetros
+/// - `kind`: `accessibility`, `overlay`, `usage` o `restricted`.
+fn open_parental_settings(kind: String) -> Result<(), String> {
+    if !["accessibility", "overlay", "usage", "restricted"].contains(&kind.as_str()) {
+        return Err("Ajuste parental desconocido".to_string());
+    }
+    #[cfg(target_os = "android")]
+    {
+        return parental_android::open_settings(&kind);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("El control parental solo esta disponible en Android".to_string())
+    }
+}
+
 // ==================== HELPERS ====================
 
 /// Genera una nueva pregunta para la sesión usando el LLM y la guarda en la base de datos.
@@ -1744,6 +1862,8 @@ pub fn run() {
             fs::create_dir_all(&app_data_dir)
                 .map_err(|err| format!("No se pudo crear el directorio de datos: {err}"))?;
             let db_path = app_data_dir.join("mates.sqlite3");
+            #[cfg(target_os = "android")]
+            parental_android::set_db_path(db_path.to_string_lossy().into_owned());
             let db = Connection::open(db_path).map_err(|err| format!("No se pudo abrir SQLite: {err}"))?;
             setup_database(&db)?;
 
@@ -1839,6 +1959,12 @@ pub fn run() {
             generate_report,
             list_reports,
             get_tutor_dashboard,
+            get_parental_config,
+            set_parental_config,
+            get_parental_status,
+            reset_parental_time,
+            get_parental_permissions,
+            open_parental_settings,
             cloud::commands::register_account,
             cloud::commands::login_account,
             cloud::commands::logout_account,

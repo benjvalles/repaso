@@ -7,5 +7,14 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    ParentalBridge.init(this)
+    ParentalBridge.activity = this
+  }
+
+  override fun onDestroy() {
+    if (ParentalBridge.activity === this) {
+      ParentalBridge.activity = null
+    }
+    super.onDestroy()
   }
 }

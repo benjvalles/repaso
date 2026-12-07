@@ -6,6 +6,7 @@ import type {
   DashboardStats, ConceptStat, EvolutionPoint, ExportSessionRow,
   User, StudentGroup, TutorDashboard,
   Assignment, Report, CloudStatus, SyncResult,
+  ParentalConfig, ParentalStatus, ParentalPermissions,
 } from "./types"
 import { emptyProfileForm, emptyPrompts, subjectLabel, courseLabel, courseForAge, formatTime, msg } from "./helpers"
 
@@ -33,7 +34,7 @@ class AppState {
   isSubmitting = $state(false)
 
   // =========== ADULT PANEL STATE ===========
-  adultTab = $state<"profiles" | "llm" | "sessions" | "dashboard" | "cloud" | "professional">("profiles")
+  adultTab = $state<"profiles" | "llm" | "sessions" | "dashboard" | "cloud" | "professional" | "parental">("profiles")
   loginPin = $state("")
   promptSubject = $state<Subject>("mates")
   profileForm = $state<ProfileForm>({
@@ -54,6 +55,13 @@ class AppState {
 
   // =========== DELETED SESSIONS STATE ===========
   deletedSessions = $state<Session[]>([])
+
+  // =========== PARENTAL STATE ===========
+  isAndroid = typeof navigator !== "undefined" && navigator.userAgent.includes("Android")
+  parentalConfig = $state<ParentalConfig>({ enabled: false, daily_limit_minutes: 60, updated_at: "" })
+  parentalStatus = $state<ParentalStatus | null>(null)
+  parentalPermissions = $state<ParentalPermissions>({ android: false, accessibility: false, overlay: false, usage: false, restricted: false })
+  parentalForm = $state({ enabled: false, daily_limit_minutes: 60 })
 
   // =========== DASHBOARD STATE ===========
   dashboardProfileId = $state("")
@@ -464,6 +472,83 @@ class AppState {
    */
   closeSessionDetail = () => {
     this.detailSessionSummary = null
+  }
+
+  // =========== PARENTAL ===========
+  /**
+   * Carga la configuracion, el estado y los permisos del control parental.
+   */
+  loadParental = async () => {
+    try {
+      this.parentalConfig = await invoke<ParentalConfig>("get_parental_config")
+      this.parentalForm = {
+        enabled: this.parentalConfig.enabled,
+        daily_limit_minutes: this.parentalConfig.daily_limit_minutes,
+      }
+      this.parentalStatus = await invoke<ParentalStatus>("get_parental_status")
+      this.parentalPermissions = await invoke<ParentalPermissions>("get_parental_permissions")
+    } catch {
+      this.parentalStatus = null
+    }
+  }
+
+  /**
+   * Recarga solo el estado parental (tiempo restante y bloqueo).
+   * No hace polling: se llama al entrar o cambiar de pantalla.
+   */
+  loadParentalStatus = async () => {
+    try {
+      this.parentalStatus = await invoke<ParentalStatus>("get_parental_status")
+    } catch {
+      this.parentalStatus = null
+    }
+  }
+
+  /**
+   * Guarda la configuracion parental desde el formulario adulto.
+   * Sincroniza con la nube si hay sesion activa.
+   * @param e - Evento del formulario
+   */
+  saveParentalConfig = async (e: Event) => {
+    e.preventDefault()
+    await this.run(async () => {
+      this.parentalConfig = await invoke<ParentalConfig>("set_parental_config", {
+        request: {
+          enabled: this.parentalForm.enabled,
+          daily_limit_minutes: Number(this.parentalForm.daily_limit_minutes),
+        },
+      })
+      this.notice = this.parentalConfig.enabled ? "Control parental activado" : "Control parental desactivado"
+      if (this.cloudStatus.connected && this.cloudStatus.email_verified) {
+        const result = await invoke<SyncResult>("sync_all_data")
+        if (result.errors.length > 0) {
+          this.notice += ` Errores: ${result.errors.join(", ")}`
+        }
+      }
+      await this.loadParental()
+    })
+  }
+
+  /**
+   * Reinicia el consumo parental de hoy y quita el bloqueo.
+   */
+  resetParentalTime = async () => {
+    await this.run(async () => {
+      this.parentalStatus = await invoke<ParentalStatus>("reset_parental_time")
+      this.notice = "Tiempo parental reiniciado"
+    })
+  }
+
+  /**
+   * Abre un ajuste de Android relacionado con el control parental.
+   * @param kind - accessibility, overlay, usage o restricted
+   */
+  openParentalSettings = async (kind: "accessibility" | "overlay" | "usage" | "restricted") => {
+    try {
+      await invoke("open_parental_settings", { kind })
+    } catch (err) {
+      this.error = msg(err)
+    }
   }
 
   // =========== DASHBOARD ===========

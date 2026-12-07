@@ -29,6 +29,18 @@ pub const CLOUD_EMAIL_KEY: &str = "cloud_session_email";
 pub const CLOUD_VERIFICATION_CODE_KEY: &str = "cloud_verification_code";
 /// Clave en `app_settings` para el flag de email verificado.
 pub const CLOUD_EMAIL_VERIFIED_KEY: &str = "cloud_email_verified";
+/// Clave en `app_settings` para el flag de control parental activo.
+pub const PARENTAL_ENABLED_KEY: &str = "parental_enabled";
+/// Clave en `app_settings` para el limite diario parental en minutos.
+pub const PARENTAL_LIMIT_KEY: &str = "parental_daily_limit_minutes";
+/// Clave en `app_settings` para la fecha local del estado parental (YYYY-MM-DD).
+pub const PARENTAL_DATE_KEY: &str = "parental_state_date";
+/// Clave en `app_settings` para los segundos consumidos hoy.
+pub const PARENTAL_USED_KEY: &str = "parental_state_used_seconds";
+/// Clave en `app_settings` para los segundos de bonus de hoy.
+pub const PARENTAL_BONUS_KEY: &str = "parental_state_bonus_seconds";
+/// Limite diario parental por defecto en minutos.
+pub const PARENTAL_DEFAULT_LIMIT_MINUTES: u32 = 60;
 
 /// Configuracion del proveedor LLM (Ollama, Gemini, OpenAI-compatible).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -515,4 +527,41 @@ pub struct ChatMessageRequest {
 #[derive(Debug, Serialize)]
 pub struct ChatMessageResponse {
     pub response: String,
+}
+
+/// Configuracion del control parental.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParentalConfig {
+    pub enabled: bool,
+    pub daily_limit_minutes: u32,
+    pub updated_at: String,
+}
+
+/// Datos de entrada para actualizar la configuracion parental.
+#[derive(Debug, Deserialize)]
+pub struct SetParentalConfigRequest {
+    pub enabled: bool,
+    pub daily_limit_minutes: u32,
+}
+
+/// Estado del control parental para el dia actual.
+#[derive(Debug, Serialize)]
+pub struct ParentalStatus {
+    pub date: String,
+    pub enabled: bool,
+    pub daily_limit_minutes: u32,
+    pub used_seconds: u64,
+    pub bonus_seconds: u64,
+    pub remaining_seconds: u64,
+    pub blocked: bool,
+}
+
+/// Estado de los permisos nativos necesarios en Android.
+#[derive(Debug, Serialize)]
+pub struct ParentalPermissions {
+    pub android: bool,
+    pub accessibility: bool,
+    pub overlay: bool,
+    pub usage: bool,
+    pub restricted: bool,
 }

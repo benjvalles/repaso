@@ -2149,6 +2149,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "derive_more 0.99.20",
+ "jni",
  "rand_core",
  "reqwest 0.11.27",
  "rusqlite",

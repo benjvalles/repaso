@@ -223,6 +223,30 @@ type SyncResult = {
   errors: string[]
 }
 
+type ParentalConfig = {
+  enabled: boolean
+  daily_limit_minutes: number
+  updated_at: string
+}
+
+type ParentalStatus = {
+  date: string
+  enabled: boolean
+  daily_limit_minutes: number
+  used_seconds: number
+  bonus_seconds: number
+  remaining_seconds: number
+  blocked: boolean
+}
+
+type ParentalPermissions = {
+  android: boolean
+  accessibility: boolean
+  overlay: boolean
+  usage: boolean
+  restricted: boolean
+}
+
 export type {
   LevelMode, Subject, SubjectPrompts, AppView,
   Profile, LLMConfig, AppStatus,
@@ -232,4 +256,5 @@ export type {
   User, StudentGroup, TutorStudentInfo, TutorDashboard,
   Assignment, Report, ProfileForm,
   CloudStatus, SyncResult,
+  ParentalConfig, ParentalStatus, ParentalPermissions,
 }
