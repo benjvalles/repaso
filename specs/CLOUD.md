@@ -9,9 +9,9 @@ desarrollador; las tablas ya estan creadas en su cuenta.
 Al registrarse, se envia un codigo de verificacion de 6 digitos por email (via Brevo).
 Hasta que el email no se verifique, la sincronizacion de datos permanece bloqueada.
 
-Tras autenticarse y verificar el email, los datos locales (configuracion, perfiles
-infantiles, sesiones) se sincronizan con el servidor usando "last-writer-wins" segun la
-fecha de modificacion.
+Tras autenticarse y verificar el email, los datos locales (configuracion LLM, estado
+parental, perfiles con prompts por asignatura, sesiones con asignatura y preguntas) se
+sincronizan con el servidor usando "last-writer-wins" segun la fecha de modificacion.
 
 La sesion se persiste localmente con auto-login opcional para evitar introducir
 credenciales en cada reinicio. El backend incluye un modulo de email transaccional
@@ -47,9 +47,12 @@ indicador global de estado cloud en la barra superior de la app.
 10. La sincronizacion usa "last modified wins": para cada registro, el que tenga
     `updated_at` mas reciente prevalece.
 11. Los datos que se sincronizan son:
-    - Configuracion LLM (`app_settings`)
-    - Perfiles infantiles (`profiles`)
-    - Sesiones y preguntas (`sessions`, `session_questions`)
+    - Configuracion LLM y estado parental (`app_settings`, solo las claves incluidas en
+      `SYNCED_SETTING_KEYS`)
+    - Perfiles infantiles (`profiles`) y sus prompts por asignatura (`profile_prompts`,
+      via `field_12324504` de `user_profiles`)
+    - Sesiones y preguntas (`sessions`, `session_questions`); las sesiones incluyen
+      `subject`
 12. La sincronizacion esta **bloqueada** hasta que el email este verificado.
 13. Si hay conflictos en la primera sincronizacion (datos locales y remotos sin
     relacion previa), se fusionan sumando ambos conjuntos (no se descartan registros).
@@ -65,13 +68,14 @@ indicador global de estado cloud en la barra superior de la app.
 ## Criterios de aceptacion
 
 - [x] Existe una pestaña "Nube" en la zona adulta (junto a Perfiles, IA/LLM,
-      Historial, Dashboard, Profesional).
+      Historial, Dashboard, Profesional y Control parental en Android).
 - [x] La pestaña "Nube" muestra un formulario de login (email + password) o registro
       (nombre + email + password + confirmar + consentimiento).
 - [x] El registro valida que la contraseña tenga al menos 8 caracteres (frontend y
       backend).
-- [x] El registro envia los datos a la tabla `accounts` de Baserow. El `id` es el
-      row_id autoincremental que asigna Baserow (usado como `user_id`).
+- [ ] El registro envia los datos a la tabla `accounts` de Baserow. El `id` es el
+      row_id autoincremental que asigna Baserow (usado como `user_id`). Pendiente: el
+      proxy rechaza el `POST` de creacion sin `X-User-Id` y devuelve 401.
 - [x] El login verifica email y contraseña contra la tabla `accounts` de Baserow usando
       Argon2.
 - [x] Tras login/registro exitoso, se persisten localmente `user_id`, `user_name`,
@@ -83,13 +87,18 @@ indicador global de estado cloud en la barra superior de la app.
 - [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`.
 - [x] `delete_cloud_account` borra registro en Baserow via `delete_row` y limpia sesion local.
 - [x] `change_cloud_email` verifica duplicado, actualiza Baserow, genera nuevo codigo y lo envia.
-- [x] Los datos sincronizados incluyen: `app_settings`, `profiles`, `sessions`,
+- [x] Los datos sincronizados incluyen: `app_settings` (claves LLM y parentales),
+      `profiles` (con prompts por asignatura), `sessions` (con `subject`) y
       `session_questions`.
-- [x] La sincronizacion respeta "last modified wins" comparando `updated_at` en todas
-      las tablas (config, profiles, sessions, session_questions).
-- [x] El usuario puede cerrar sesion desde la pestaña "Nube".
-- [x] Existe un interruptor "Auto-login" en la pestaña Nube, visible solo cuando hay
-      sesion activa.
+- [ ] La sincronizacion respeta "last modified wins" comparando `updated_at` en todas
+      las tablas. Pendiente: las escrituras locales de sesiones y preguntas
+      (`start_session`, `generate_question`, `submit_answer`, `end_session` y
+      `generate_question_for_session`) no actualizan `updated_at`, por lo que el LWW
+      de progreso no es fiable.
+- [x] El usuario puede cerrar sesion desde la pestaña "Nube" cuando el email esta
+      verificado. Si no lo esta, la UI no muestra el boton (limitacion actual).
+- [x] Existe un interruptor "Auto-login" en la pestaña Nube, visible con sesion activa
+      y email verificado.
 - [x] Al activar/desactivar el interruptor, la preferencia se persiste en `app_settings`.
 - [x] Al reiniciar la app con auto-login activado, la sesion se restaura sin pedir
       credenciales.
@@ -98,10 +107,12 @@ indicador global de estado cloud en la barra superior de la app.
       localmente y el auto-login se activa implicitamente.
 - [x] Al cerrar sesion, los datos de sesion se limpian pero la preferencia de
       auto-login se conserva.
-- [x] Al arrancar con auto-login, se ejecuta una sincronizacion en segundo plano
-      (silenciosa si falla).
+- [ ] Al arrancar con auto-login y email verificado, se ejecuta una sincronizacion
+      silenciosa. Pendiente: el codigo actual hace `await` sin `try/catch`; si falla,
+      se interrumpe `onMount` y no se ejecuta `purge_old_sessions`.
 - [x] Indicador permanente de nube en la barra superior (SVG + punto verde/gris/rojo).
-- [x] Al arrancar con auto-login, se muestra notice "Sesion de nube restaurada".
+- [x] Al arrancar con auto-login se muestra un notice de sesion restaurada; si el email
+      no esta verificado, el texto indica que hay que verificarlo.
 - [x] Las variables de configuracion (`PROXY_BASEROW_URL`, `PROXY_BREVO_URL`,
       `SHARED_SECRETS`) se inyectan en compile time desde `.env` via `build.rs`.
 - [x] El backend tiene un comando `send_transac_email` que llama a `POST /smtp/email`.
@@ -109,8 +120,12 @@ indicador global de estado cloud en la barra superior de la app.
 - [x] El backend tiene un comando `get_email_content` que llama a `GET /smtp/emails/{uuid}`.
 - [x] El backend tiene un comando `get_email_status` que llama a `GET /smtp/emailStatus/{identifier}`.
 - [x] El backend tiene un comando `delete_scheduled_email` que llama a `DELETE /smtp/email/{identifier}`.
-- [x] Todos los comandos Tauri manejan errores de red, timeouts y respuestas HTTP
-      no exitosas (400, 404, 500) devolviendo un `Result<..., String>`.
+- [x] Todos los comandos Tauri devuelven `Result<..., String>` y manejan respuestas
+      HTTP no exitosas (400, 401, 402, 404, 429).
+- [ ] Los comandos de email autentican correctamente contra el proxy. Pendiente:
+      `EmailClient` no envia `X-Proxy-Key`, por lo que el proxy responde 401.
+- [ ] Existe timeout configurado en las llamadas a Brevo. Pendiente: `EmailClient` usa
+      `Client::new()` sin timeout explicito.
 - [x] Los comandos se registran en el `invoke_handler` de Tauri.
 - [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend.
 - [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`.
@@ -126,16 +141,18 @@ indicador global de estado cloud en la barra superior de la app.
    registro se rechaza con mensaje claro.
 3. **Nombre**: obligatorio, entre 2 y 100 caracteres.
 4. **Privacidad**: los datos de los niños (perfiles, sesiones) viajan a Baserow.
-   El adulto debe aceptar explicitamente (consentimiento) al registrar o conectar la cuenta.
+   El consentimiento se solicita en el registro; el login actual no vuelve a pedirlo.
    Los correos de los adultos destinatarios viajan a Brevo para su procesamiento.
-5. **Sin conexion**: la app nunca debe bloquearse por falta de red. Las operaciones
-   locales continuan normalmente. La sincronizacion falla silenciosamente.
+5. **Sin conexion**: la app no debe bloquearse por falta de red. Las operaciones
+   locales continuan normalmente. La sincronizacion muestra el error en la UI y no
+   bloquea la app; en el arranque con auto-login el error no se captura actualmente.
 6. **Sesion**: el `user_id` (row_id numerico de Baserow) se guarda en `app_settings`
    con clave `cloud_session_user_id`. No se genera ningun token UUID.
 7. **Cuenta Baserow del desarrollador**: las credenciales de Baserow (Database Token)
-   viven exclusivamente en el Cloudflare Worker proxy como secrets. La app nunca las conoce.
-8. **API Key Brevo**: vive exclusivamente en el Cloudflare Worker proxy como secret.
-   La app nunca la conoce.
+   deben vivir exclusivamente en el Cloudflare Worker proxy como secrets. La app no las
+   lee, pero el `.env` se copia al bundle (ver pendiente 11).
+8. **API Key Brevo**: debe vivir exclusivamente en el Cloudflare Worker proxy como
+   secret. La app no la lee, pero el `.env` se copia al bundle (ver pendiente 11).
 9. **Endpoint base Brevo**: `https://api.brevo.com/v3` (configurado en el proxy).
    La app usa `PROXY_BREVO_URL` que apunta al proxy, no directamente a Brevo.
 10. **Autenticacion Brevo**: header `api-key: <valor>` inyectado por el proxy.
@@ -150,12 +167,26 @@ indicador global de estado cloud en la barra superior de la app.
 15. **Persistencia local de sesion**: los datos de sesion se guardan en `app_settings`
     con las claves `cloud_session_user_id`, `cloud_session_user_name`,
     `cloud_session_email`, `cloud_auto_login`, `cloud_last_sync`.
-16. **Restauracion de sesion**: solo se restaura si `cloud_auto_login = "true"` Y
-    `cloud_session_user_id` tiene valor no vacio.
+16. **Restauracion de sesion**: solo debe restaurarse si `cloud_auto_login = "true"` Y
+    `cloud_session_user_id` tiene valor no vacio. Pendiente: `setup()` crea un
+    `CloudSession` tambien cuando el valor es cadena vacia, lo que produce una sesion
+    fantasma tras logout o borrado de cuenta.
 17. **Cierre de sesion**: al cerrar sesion se limpian los datos de sesion pero se
     conserva la preferencia `cloud_auto_login`.
 18. **Verificacion de email**: la sincronizacion de datos (`sync_all_data`) esta
     bloqueada hasta que `email_verified == true`.
+19. **Allowlist de sincronizacion**: solo se sincronizan las claves de
+    `SYNCED_SETTING_KEYS` (4 de LLM y 5 parentales). PIN, sesion cloud, codigos de
+    verificacion y el resto de `app_settings` quedan solo en local.
+20. **Acciones de cuenta en la UI**: el auto-login y el cierre de sesion solo se
+    muestran con email verificado; cambiar email y eliminar cuenta solo se muestran
+    sin verificar. Es una limitacion actual de `CloudTab.svelte`.
+21. **Secretos en el bundle**: `build.rs` copia `.env` a `src-tauri/.env` y
+    `tauri.conf.json` lo declara como recurso. Si el `.env` contiene tokens, viajan
+    dentro del artefacto aunque Rust no los lea. Pendiente de excluirlo del bundle.
+22. **Reintentos**: `BaserowClient` reintenta hasta 3 veces con 500 ms de espera.
+23. **Autenticacion del proxy**: la capa 2 (`X-User-Id`) solo se aplica a Baserow;
+    Brevo solo valida `X-Proxy-Key`.
 
 ## Flujos principales
 
@@ -189,6 +220,15 @@ indicador global de estado cloud en la barra superior de la app.
     con un campo para introducir el codigo de 6 digitos.
 17. La sincronizacion de datos queda bloqueada hasta verificar el email.
 
+**Pendiente de proxy**: el `POST` de creacion en `accounts` se hace antes de que el
+cliente tenga `X-User-Id`. El proxy solo exime las lecturas `GET/HEAD` de la tabla de
+cuentas, por lo que el registro devuelve 401 con el proxy actual. Hay que permitir el
+`POST` de creacion de cuentas o crear una ruta especifica de registro.
+
+**Pendiente de email**: `EmailClient` no envia `X-Proxy-Key`, asi que el codigo de
+verificacion no llega al usuario hasta corregir ese header. El registro continua porque
+el envio es best-effort.
+
 ### 6.2 Verificacion de email
 
 1. El usuario ingresa el codigo de 6 digitos en la UI.
@@ -202,6 +242,10 @@ indicador global de estado cloud en la barra superior de la app.
    - Se habilita la sincronizacion.
 4. Si no coincide, devuelve error "Codigo incorrecto".
 5. El usuario puede solicitar `resend_verification_code` para recibir un nuevo codigo.
+
+**Estado inconsistente**: el codigo actual marca el email como verificado y borra el
+codigo local antes de actualizar Baserow. Si el PATCH falla, local queda verificado pero
+la cuenta remota sigue sin verificar. Pendiente de invertir el orden o anadir rollback.
 
 ### 6.3 Login
 
@@ -237,15 +281,20 @@ indicador global de estado cloud en la barra superior de la app.
    - Se lee `cloud_auto_login` de `app_settings`.
    - Si es `"true"`, se leen `cloud_session_user_id`, `cloud_session_user_name`,
      `cloud_session_email`.
-   - Si `cloud_session_user_id` tiene valor, se crea un `CloudSession` en memoria.
+   - Se crea un `CloudSession` en memoria si `cloud_session_user_id` tiene valor.
+     Pendiente: hoy tambien se crea con cadena vacia, lo que produce una sesion fantasma
+     tras logout o borrado de cuenta.
 3. En el frontend, `App.svelte.onMount`:
    - Llama a `await refreshStatus()`.
    - `refreshStatus()` actualiza `cloudStatus` desde la respuesta de `get_app_status`.
    - Si `cloudStatus.connected && cloudStatus.auto_login` son true:
-     - Se muestra notice "Sesion de nube restaurada".
-     - Se dispara `invoke<SyncResult>("sync_all_data")` sin `await` (silenciosa si falla).
-4. El usuario ve el indicador de nube con punto verde en la barra superior desde el
-   primer momento, sin haber introducido credenciales.
+     - Se muestra un notice de sesion restaurada. Si el email no esta verificado, el
+       texto pide verificarlo.
+     - Si `cloudStatus.email_verified`, se ejecuta `await sync_all_data` y despues
+       `refreshStatus()`. Pendiente: falta `try/catch`; si falla, se interrumpe
+       `onMount` y no se ejecuta `purge_old_sessions`.
+4. El indicador de nube muestra punto verde si el email esta verificado, rojo si hay
+   validacion pendiente y gris si no hay sesion.
 
 #### Cierre de sesion
 
@@ -266,14 +315,21 @@ indicador global de estado cloud en la barra superior de la app.
    remota y una fase de escritura local, sin retener el Mutex de la DB a traves de
    llamadas `.await`.
 4. **Config (`app_settings`)**: sincronizacion bidireccional con
-    last-modified-wins. Solo se insertan configs remotas que no existen localmente
-    (cada dispositivo es origen de su propia configuracion LLM/nube).
+    last-modified-wins real. Se sincronizan solo las claves de `SYNCED_SETTING_KEYS`:
+    las 4 de LLM (`llm_provider`, `llm_model`, `llm_base_url`, `llm_api_key`) y las 5
+    parentales (`parental_enabled`, `parental_daily_limit_minutes`,
+    `parental_state_date`, `parental_state_used_seconds`,
+    `parental_state_bonus_seconds`). Si la remota es mas reciente, se hace UPSERT local;
+    si la local es mas reciente, se hace PATCH remoto o POST si no existe.
  5. **Profiles**: sincronizacion bidireccional con last-modified-wins (`updated_at`).
     - Si el local es mas reciente -> se sube al servidor (PATCH).
     - Si el remoto no existe localmente y no esta borrado -> se crea en local (INSERT).
     - Si el remoto es mas reciente (`updated_at`) -> se actualizan todos los campos
-      en local (display_name, school_year, nivel, etc.) y se marca como activo
-      (`deleted_at = NULL`), recuperandolo si estaba borrado localmente.
+      en local (display_name, school_year, nivel, etc.), se reemplazan los prompts por
+      asignatura desde `field_12324504` y se marca como activo (`deleted_at = NULL`),
+      recuperandolo si estaba borrado localmente.
+    - Si el remoto esta borrado y no existe localmente, se inserta localmente con
+      `deleted_at` para conservar la foreign key de sus sesiones y permitir recuperarlo.
     - **Borrados (soft-delete)**: la propagacion de eliminaciones y recuperaciones
       tambien usa last-modified-wins. Se compara `local.updated_at` contra
       `rem.updated_at` (o `rem.deleted_at` en sesiones/preguntas) para decidir
@@ -284,24 +340,34 @@ indicador global de estado cloud en la barra superior de la app.
     - Si el local no existe en remoto -> se crea alla (POST).
     - Si el local existe en remoto y esta borrado localmente -> se actualiza (PATCH)
       con `deleted_at`.
-    - Si el remoto no existe localmente y no esta borrado -> se crea en local (INSERT).
+    - Si el remoto no existe localmente y no esta borrado -> se crea en local (INSERT),
+      siempre que exista el perfil (sesiones) o la sesion (preguntas) en local.
       Esto permite que al recuperar un perfil en un dispositivo, las sesiones y
       preguntas de ese perfil aparezcan en los demas dispositivos tras la sincronizacion.
     - Si el remoto esta borrado y el local no -> se replica el borrado localmente.
     - Si ambas versiones existen y estan activas -> gana la version con `updated_at`
       mas reciente (last-writer-wins). Al subir, se usa `now` como `updated_at`
       remoto para que la proxima sincronizacion reconozca el cambio.
-    - Las sesiones y preguntas se insertan aunque el perfil/sesion asociado no exista
-      localmente, para evitar que un error de sincronizacion previo las descarte.
+    - Las sesiones sin perfil local y las preguntas sin sesion local se ignoran y se
+      anaden a `SyncResult.errors`; no se insertan huerfanas para no violar las
+      foreign keys.
+    - Las sesiones incluyen `subject`. El field remoto esta pendiente: el codigo usa
+      `field_PENDIENTE_SESSION_SUBJECT` como placeholder.
+    - Pendiente: las escrituras locales de sesiones y preguntas no actualizan
+      `updated_at`, por lo que el LWW de progreso puede no detectar cambios.
   7. Se registra un resumen de lo sincronizado (contadores por tipo).
-  8. Tras la sincronizacion, el frontend refresca el estado completo (`refreshStatus`)
+  8. Tras la sincronizacion, el backend recarga la configuracion LLM
+     (`reload_llm_config`) y el frontend refresca el estado completo (`refreshStatus`)
      para reflejar los datos descargados en la UI (perfiles, sesiones, configuracion).
+     Tambien hay auto-sync en `deleteSession`, `recoverSession`, `saveLLMConfig`,
+     `saveParentalConfig`, `saveProfile`, `deleteProfile` y `recoverProfile`.
   9. Existe un modo **"Forzar sincronizacion desde la nube"** (`force_sync_from_cloud`)
      que difiere del normal en:
      - **Upload**: solo crea datos locales que no existen en remoto (nunca actualiza).
-     - **Download**: sobrescribe todo lo local con datos remotos incondicionalmente
-       (sin comparar `updated_at`). Esto permite recuperar un dispositivo desde cero
-       a partir de los datos de la nube.
+     - **Download**: sobrescribe lo local con datos remotos, salvo que una
+       recuperacion local sea mas reciente que la eliminacion remota (se conserva).
+       Las sesiones y preguntas sin padre local tambien se ignoran.
+     - El boton "Forzar desde nube" esta en `CloudTab.svelte`.
 
 ### 6.6 API Email (Brevo)
 
@@ -314,6 +380,10 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
 | 3 | `get_email_content` | GET | `/smtp/emails/{uuid}` |
 | 4 | `get_email_status` | GET | `/smtp/emailStatus/{identifier}` |
 | 5 | `delete_scheduled_email` | DELETE | `/smtp/email/{identifier}` |
+
+**Pendiente de autenticacion**: `EmailClient` no envia `X-Proxy-Key` y el proxy lo exige
+para todas las rutas. Los 5 comandos devuelven 401 hasta corregir el cliente. Tampoco
+hay timeout explicito en `EmailClient`.
 
 #### POST /smtp/email — Enviar email transaccional
 
@@ -401,6 +471,10 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
    - `CLOUD_SESSION_KEY`, `CLOUD_USER_NAME_KEY`, `CLOUD_EMAIL_KEY`
    - `CLOUD_LAST_SYNC_KEY`, `CLOUD_VERIFICATION_CODE_KEY`, `CLOUD_EMAIL_VERIFIED_KEY`
 5. Pone `cloud_session` en memoria a `None`.
+6. No limpia `cloud_auto_login`. El frontend lo pone a `false` solo en memoria; al
+   recargar, `get_cloud_status` vuelve a leer `true`. Pendiente de coherencia.
+7. En la UI, "Eliminar cuenta" y "Cambiar email" solo aparecen mientras el email no
+   esta verificado.
 
 #### Cambiar email
 
@@ -415,37 +489,45 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
 7. Marca `CLOUD_EMAIL_VERIFIED_KEY = "false"` en DB local.
 8. Actualiza la sesion en memoria con el nuevo email.
 9. Envia el codigo por email via Brevo (best-effort; si falla se loguea el error
-   pero el cambio de email ya se completo).
+   pero el cambio de email ya se completo). El envio falla actualmente porque
+   `EmailClient` no envia `X-Proxy-Key`.
+
+**UI**: despues de verificar el email, la pestaña Nube no muestra la accion de cambiar
+email; solo esta disponible en la rama de validacion pendiente.
 
 ## Flujos alternativos / errores
 
 - **Email ya registrado**: "Ya existe una cuenta con este email. Quieres iniciar sesion?"
   con enlace a login.
 - **Credenciales incorrectas**: "Email o contraseña incorrectos".
-- **Red no disponible**: la sincronizacion falla silenciosamente; la app funciona
-  localmente. No hay indicador visual de "Sin conexion".
-- **Baserow no responde (timeout, 500)**: "El servidor no esta disponible. Intenta
-  mas tarde". Sin reintentos automaticos.
+- **Red no disponible**: la sincronizacion muestra el error en la UI y no bloquea la
+  app; no hay indicador especifico de "Sin conexion". En el arranque con auto-login el
+  error no se captura actualmente.
+- **Baserow no responde (timeout, 500)**: el cliente devuelve un mensaje de error de
+  conexion o `Baserow error {status}`. Reintenta hasta 3 veces con 500 ms de espera;
+  el mensaje final incluye "(tras 3 intentos)".
 - **Sincronizacion parcial**: si un lote falla, se informa al usuario sin bloquear
   la app (los errores se acumulan en `SyncResult.errors`).
-- **BREVO_API_KEY no configurada**: los comandos de email devuelven "BREVO_API_KEY
-  no configurada en el archivo .env".
-- **Red no disponible (Brevo)**: "Error de conexion con el servidor de email".
+- **Autenticacion del proxy**: si falta `X-Proxy-Key`, el proxy devuelve 401. En email
+  se traduce como "La API key de Brevo no es valida"; en Baserow se propaga el error.
+- **Red no disponible (Brevo)**: "Error de conexion con Brevo: {e}".
 - **400 Bad Request (Brevo)**: parametros invalidos. Se devuelve el mensaje de error.
 - **401 Unauthorized (Brevo)**: "La API key de Brevo no es valida".
 - **402 Not enough credit (Brevo)**: "No hay creditos suficientes en Brevo".
 - **404 Not found (Brevo)**: el UUID o identifier no existe.
 - **429 Too Many Requests (Brevo)**: "Demasiadas requests a Brevo. Intenta mas tarde".
-- **500/502/503 (Brevo)**: "El servidor de email no esta disponible".
-- **Timeout (Brevo)**: 30 segundos por request. "La request a Brevo excedio el tiempo
-  de espera".
+- **500/502/503 (Brevo)**: mensaje generico "Error en Brevo (HTTP {status})..."; no hay
+  caso especifico.
+- **Timeout (Brevo)**: no hay timeout explicito en `EmailClient`.
 - **Scheduled email cancelado**: si el email ya fue enviado, DELETE devuelve 404.
-- **Sin red al arrancar (auto-login)**: la sesion se restaura localmente (usuario ve
-  "Conectado"). La sincronizacion en segundo plano falla silenciosamente.
+- **Sin red al arrancar (auto-login)**: la sesion se restaura localmente. La sync
+  awaited falla y, al no tener `try/catch`, interrumpe `onMount`.
 - **Usuario borra datos locales (RESET)**: todas las claves de sesion se borran,
   incluyendo `cloud_auto_login`. Al reiniciar, no hay sesion ni auto-login.
-- **Auto-login activado pero sin user_id en BD**: no se restaura sesion. El
-  interruptor de auto-login queda en ON pero sin efecto hasta que el usuario haga login.
+- **Auto-login activado pero sin user_id en BD**: el codigo actual restaura una sesion
+  fantasma si el valor es cadena vacia. Pendiente de comprobar `!user_id.is_empty()`.
+- **Borrado de cuenta**: conserva `cloud_auto_login`; combinado con el punto anterior,
+  puede producir una sesion fantasma al reiniciar.
 - **Migracion desde version anterior**: usuarios con `cloud_session_user_id` existente
   pero sin `cloud_session_user_name`/`cloud_session_email` ni `cloud_auto_login` veran
   el auto-login desactivado por defecto. Al hacer login manualmente, se persistiran
@@ -459,9 +541,18 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
 |---|------------|------------|--------|
 | 1 | `accounts` | 1071739 | `id` (autonumerico), `field_9480686` (email, texto), `field_9480701` (name, texto), `field_9480702` (password_hash, texto, Argon2), `field_9480703` (created_at, texto, RFC 3339), `field_9645672` (email_verified, boolean, false por defecto) |
 | 2 | `user_config` | 1071740 | `id` (autonumerico), `field_9480689` (user_id, numero), `field_9480705` (key, texto), `field_9480706` (value, texto), `field_9480707` (updated_at, texto) |
-| 3 | `user_profiles` | 1071741 | `id` (autonumerico), `field_9480692` (profile_id, texto), `field_9480708` (user_id, numero), `field_9480709` (display_name, texto), `field_9480710` (school_year, numero), `field_9480711` (age, numero), `field_9480712` (level_mode, texto), `field_9480713` (current_level, numero), `field_9480714` (manual_prompt, texto_largo), `field_9480715` (created_at, texto), `field_9480716` (updated_at, texto), `field_9679183` (deleted_at, texto, null si activo) |
-| 4 | `user_sessions` | 1071742 | `id` (autonumerico), `field_9480695` (session_id, texto), `field_9480717` (user_id, numero), `field_9480718` (profile_id, texto), `field_9480719` (status, texto), `field_9480720` (total_questions, numero), `field_9480721` (questions_answered, numero), `field_9480722` (correct_count, numero), `field_9480723` (current_question_index, numero), `field_9480724` (started_at, texto), `field_9480725` (ended_at, texto), `field_9679263` (updated_at, texto), `field_9679269` (deleted_at, texto, null si activo) |
+| 3 | `user_profiles` | 1071741 | `id` (autonumerico), `field_9480692` (profile_id, texto), `field_9480708` (user_id, numero), `field_9480709` (display_name, texto), `field_9480710` (school_year, numero), `field_9480711` (age, numero), `field_9480712` (level_mode, texto), `field_9480713` (current_level, numero), `field_9480714` (manual_prompt, texto_largo), `field_12324504` (profile_prompts, JSON por asignatura), `field_9480715` (created_at, texto), `field_9480716` (updated_at, texto), `field_9679183` (deleted_at, texto, null si activo) |
+| 4 | `user_sessions` | 1071742 | `id` (autonumerico), `field_9480695` (session_id, texto), `field_9480717` (user_id, numero), `field_9480718` (profile_id, texto), `field_9480719` (status, texto), `subject` (texto; field ID pendiente, el codigo usa `field_PENDIENTE_SESSION_SUBJECT`), `field_9480720` (total_questions, numero), `field_9480721` (questions_answered, numero), `field_9480722` (correct_count, numero), `field_9480723` (current_question_index, numero), `field_9480724` (started_at, texto), `field_9480725` (ended_at, texto), `field_9679263` (updated_at, texto), `field_9679269` (deleted_at, texto, null si activo) |
 | 5 | `user_session_questions` | 1071743 | `id` (autonumerico), `field_9480698` (question_id, texto), `field_9480726` (user_id, numero), `field_9480727` (session_id, texto), `field_9480728` (question_text, texto), `field_9480729` (correct_answer, texto), `field_9480730` (student_answer, texto), `field_9480731` (concept, texto), `field_9480732` (difficulty, texto), `field_9480733` (is_correct, boolean), `field_9480734` (explanation, texto), `field_9480735` (question_number, numero), `field_9480736` (time_spent_secs, numero), `field_9480737` (created_at, texto), `field_9480738` (answered_at, texto), `field_9679275` (updated_at, texto), `field_9679279` (deleted_at, texto, null si activo) |
+
+**Notas de campos**:
+- Los prompts por asignatura se guardan en `field_12324504` como JSON; si ese field no
+  existe en Baserow, la subida de perfiles falla.
+- `subject` aun no tiene field ID real. Hasta crearlo, la sincronizacion de sesiones
+  envia un placeholder y no puede considerarse completa.
+- `needs_reformulation` y `reformulated_text` existen en SQLite pero no se sincronizan.
+- `is_correct` se envia como entero y la descarga usa `value_to_i64`, que no interpreta
+  booleanos JSON. Pendiente de corregir el parseo.
 
 ### 8.2 Backend (Rust)
 
@@ -488,9 +579,13 @@ Todas las URLs y secretos se inyectan en compile time desde `.env` via `build.rs
 - `build.rs` lee `.env` y exporta las variables como `cargo:rustc-env`.
 - `baserow.rs` usa `const PROXY_BASEROW: &str = env!("PROXY_BASEROW_URL")`.
 - `email.rs` usa `const PROXY_BREVO: &str = env!("PROXY_BREVO_URL")`.
-- `baserow.rs` usa `const SHARED_SECRET: &str = env!("SHARED_SECRETS")` (primer valor de la lista).
-- `BASEROW_API_TOKEN` y `BREVO_API_KEY` viven exclusivamente en el Cloudflare Worker proxy;
-  la app nunca los conoce.
+- `baserow.rs` usa `const SHARED_SECRET: &str = env!("SHARED_SECRETS")`, pero no
+  selecciona el primer valor de la lista. Si `SHARED_SECRETS` contiene comas, el header
+  no coincide con ningun secreto y el proxy devuelve 401. Pendiente de dividir la lista.
+- `BASEROW_API_TOKEN` y `BREVO_API_KEY` no se leen desde Rust, pero `build.rs` copia
+  `.env` a `src-tauri/.env` y `tauri.conf.json` lo declara como recurso del bundle. Si
+  el `.env` contiene tokens, quedan dentro del artefacto. Pendiente de excluirlo.
+- `EmailClient` no envia `X-Proxy-Key`; los comandos de email fallan con 401.
 
 #### Autenticacion del proxy (3 capas)
 
@@ -503,10 +598,12 @@ Capa 3: Token         -> inyectado por el Worker (BASEROW_API_TOKEN / BREVO_API_
 - `BaserowClient` envia `X-Proxy-Key` (shared secret) y `X-User-Id` (sesion activa) en
   cada peticion a Baserow.
 - `find_account_by_email` no envia `X-User-Id` (se usa en login/registro antes de tener sesion).
-- El proxy permite lecturas (GET/HEAD) de la tabla de cuentas sin `X-User-Id` para
-  soportar login y registro.
-- `SHARED_SECRETS` acepta una lista separada por comas para rotacion de secretos
-  (backward compatibility con versiones anteriores de la app).
+- El proxy permite lecturas (GET/HEAD) de la tabla de cuentas sin `X-User-Id`, pero no
+  permite el `POST` de creacion. El registro actual falla con 401 en `create_row`.
+  Pendiente de permitir ese POST o crear una ruta de registro.
+- La capa 2 solo se aplica a `baserow`; las rutas `/brevo/*` solo validan la capa 1.
+- `SHARED_SECRETS` acepta una lista separada por comas en el proxy, pero la app envia
+  el valor completo. Pendiente de dividir la lista en `baserow.rs` y `email.rs`.
 
 #### AppState
 
@@ -514,7 +611,7 @@ Capa 3: Token         -> inyectado por el Worker (BASEROW_API_TOKEN / BREVO_API_
 struct AppState {
     db: Mutex<Connection>,
     adult_unlocked: Mutex<bool>,
-    llm_provider: Mutex<Option<Box<dyn LlmProvider>>>,
+    llm_provider: Mutex<Option<LLMProviderEnum>>,
     llm_config: Mutex<LlmConfig>,
     locale: Mutex<String>,
     baserow_client: Mutex<Option<BaserowClient>>,
@@ -529,7 +626,7 @@ Inicializacion en `setup()`:
 - `cloud_session` se crea leyendo `app_settings` (posible restauracion de auto-login).
 - `email_client` se crea via `EmailClient::new()`.
 
-### 8.3 Comandos Tauri (todos `async fn`)
+### 8.3 Comandos Tauri (cloud y email)
 
 ```rust
 // Cloud account
@@ -560,6 +657,11 @@ get_email_content(uuid: String) -> Result<EmailContentResponse, String>
 get_email_status(identifier: String, filters: StatusFilters) -> Result<EmailStatusResponse, String>
 delete_scheduled_email(identifier: String) -> Result<(), String>
 ```
+
+`logout_account`, `get_cloud_status` y `set_cloud_auto_login` son funciones sincronas,
+no `async fn`. `purge_old_sessions` tambien se registra y se ejecuta al arrancar, pero
+pertenece a la limpieza local. Los comandos parentales se documentan en
+`specs/PARENTAL.md`.
 
 ### 8.4 Constantes
 
@@ -609,8 +711,8 @@ type CloudStatus = {
 
 ```rust
 struct SendEmailRequest {
-    sender: Sender,
-    to: Vec<Recipient>,
+    sender: Option<Sender>,
+    to: Option<Vec<Recipient>>,
     subject: Option<String>,
     html_content: Option<String>,
     text_content: Option<String>,
@@ -647,8 +749,10 @@ enum EmailStatusResponse {
 struct BatchStatus { created_at: String, scheduled_at: String, status: String }
 ```
 
-Todos los structs con `#[derive(Debug, Clone, Serialize, Deserialize)]` y
-`#[serde(rename_all = "camelCase")]` para serializar a camelCase JSON.
+Todos los structs derivan `Debug`, `Clone`, `Serialize` y `Deserialize`. Los requests
+usan `#[serde(rename_all = "camelCase")]`; algunas respuestas usan renombres por campo
+en lugar de `rename_all`. Funcionalmente el JSON es camelCase, pero la descripcion
+generica anterior no era exacta.
 
 ### 8.7 Mapeo de errores HTTP (Brevo)
 
@@ -661,17 +765,25 @@ Funcion `format_error(operation, status, body)` en `email.rs`:
 | 402 | "No hay creditos suficientes en Brevo para enviar el email" |
 | 404 | "Recurso no encontrado en Brevo ({operation}): {body}" |
 | 429 | "Demasiadas requests a Brevo. Intenta mas tarde" |
+| 500/502/503 | "Error en Brevo (HTTP {status}) en {operation}: {body}" (mensaje generico) |
 | otros | "Error en Brevo (HTTP {status}) en {operation}: {body}" |
+
+`EmailClient` no configura timeout explicito. Los errores de red se devuelven como
+"Error de conexion con Brevo: {e}".
 
 ### 8.8 Frontend
 
 #### Componentes
 
-- Nueva pestaña "Nube" en `AdultPanelView.svelte` (boton entre Dashboard y Profesional).
-- Nuevo componente `CloudTab.svelte`.
+- Pestaña "Nube" en `AdultPanelView.svelte` (despues de Dashboard y antes de
+  Profesional; Control parental se anade al final solo en Android).
+- Componente `CloudTab.svelte`.
 - Tipos actualizados en `types.ts` (`CloudStatus` con `auto_login` y `email_verified`).
 - Estado actualizado en `app-state.svelte.ts` (`cloudStatus`, `setAutoLogin()`).
 - `App.svelte`: indicador global de nube en barra superior.
+- `CloudTab` muestra auto-login, "Sincronizar ahora", "Forzar desde nube" y
+  "Cerrar sesion" solo con email verificado; "Cambiar email" y "Eliminar cuenta" solo
+  sin verificar. Pendiente de revisar la UX.
 
 #### Indicador global de estado cloud
 
@@ -686,17 +798,25 @@ En la barra superior de la app (`App.svelte`), icono de nube con punto de estado
 El punto se actualiza reactivamente via `cs.email_verified` derivado de
 `appState.cloudStatus`.
 
-#### Sincronización en segundo plano al arrancar
+#### Sincronización al arrancar
+
+Comportamiento actual en `App.svelte`:
 
 ```typescript
-// En App.svelte onMount
+// Dentro de onMount, despues de refreshStatus()
 if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
-  appState.notice = "Sesion de nube restaurada"
-  invoke<SyncResult>("sync_all_data")
-    .then(() => { appState.loadCloudStatus(); appState.refreshStatus() })
-    .catch(() => {})
+  if (appState.cloudStatus.email_verified) {
+    await invoke<SyncResult>("sync_all_data")
+    await appState.refreshStatus()
+    appState.notice = "Sesión de nube restaurada"
+  } else {
+    appState.notice = "Sesión de nube restaurada. Verifica tu email en la pestana Nube"
+  }
 }
 ```
+
+Pendiente: envolver la sync en `try/catch` y no interrumpir `purge_old_sessions` si
+falla la red.
 
 ## Mockups / UI
 
@@ -786,11 +906,11 @@ if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
 ## Dependencias
 
 - **Baserow.io**: cuenta del desarrollador, tablas ya creadas (IDs 1071739-1071743).
-  El `BASEROW_API_TOKEN` vive exclusivamente en el Cloudflare Worker proxy.
+  El `BASEROW_API_TOKEN` debe vivir exclusivamente en el Cloudflare Worker proxy.
 - **Brevo API**: API key obtenida desde https://app.brevo.com/settings/keys/api.
-  La `BREVO_API_KEY` vive exclusivamente en el Cloudflare Worker proxy.
+  La `BREVO_API_KEY` debe vivir exclusivamente en el Cloudflare Worker proxy.
 - **Cloudflare Worker proxy**: inyecta tokens de Baserow y Brevo en las peticiones.
-  Valida `X-Proxy-Key` (shared secret) y `X-User-Id` antes de proxyar.
+  Valida `X-Proxy-Key` en todas las rutas y `X-User-Id` solo en las de Baserow.
 - **Librerias Rust**: `reqwest`, `serde`, `serde_json`, `tokio` ya en `Cargo.toml`.
   `rand_core` (con feature `getrandom`) se usa para generar codigos de verificacion.
 - **Sin nuevas dependencias npm**: frontend no requiere cambios.
@@ -800,10 +920,14 @@ if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
 |----------|-------------|---------|
 | `PROXY_BASEROW_URL` | URL del proxy para Baserow | `http://localhost:8787/baserow` |
 | `PROXY_BREVO_URL` | URL del proxy para Brevo | `http://localhost:8787/brevo` |
-| `SHARED_SECRETS` | Secreto(s) compartido(s) para autenticar contra el proxy | `v1_<hex>` |
+| `SHARED_SECRETS` | Secreto(s) compartido(s) para autenticar contra el proxy; la app debe enviar solo el primero | `v1_<hex>` |
 | `BASEROW_DATABASE_ID` | ID de la base de datos en Baserow (solo referencia) | `490809` |
-| `BASEROW_API_TOKEN` | Token de Baserow (solo para `wrangler secret put`, no en la app) | `Token ...` |
-| `BREVO_API_KEY` | API key de Brevo (solo para `wrangler secret put`, no en la app) | `xkeysib-...` |
+| `BASEROW_API_TOKEN` | Token de Baserow (para `wrangler secret put`; no lo lee Rust) | `Token ...` |
+| `BREVO_API_KEY` | API key de Brevo (para `wrangler secret put`; no lo lee Rust) | `xkeysib-...` |
+
+Importante: `build.rs` copia `.env` a `src-tauri/.env` y Tauri lo declara como recurso.
+Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de excluir
+`.env` del bundle.
 
 ## Definicion de Done
 
@@ -815,41 +939,60 @@ if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
 - [x] Todos los mensajes en espanol
 - [x] Existe `src-tauri/src/cloud/` con baserow.rs, commands.rs, sync.rs, mod.rs
 - [x] Existe `src-tauri/src/email.rs` con el cliente HTTP y todas las funciones
-- [x] `BREVO_API_KEY` y `BASEROW_API_TOKEN` viven exclusivamente en el proxy
-      (Cloudflare Worker secrets), nunca en la app.
+- [x] `BREVO_API_KEY` y `BASEROW_API_TOKEN` no se leen desde Rust; viven en el proxy.
+- [ ] Los secretos no viajan en el bundle. Pendiente: `.env` se copia a `src-tauri` y
+      se declara como recurso de Tauri.
 - [x] Comando `send_transac_email` implementado y registrado en Tauri
 - [x] Comando `list_transac_emails` implementado y registrado en Tauri
 - [x] Comando `get_email_content` implementado y registrado en Tauri
 - [x] Comando `get_email_status` implementado y registrado en Tauri
 - [x] Comando `delete_scheduled_email` implementado y registrado en Tauri
 - [x] Todos los comandos devuelven `Result<..., String>` con mensajes en espanol
-- [x] Manejo de errores: red, timeouts, HTTP 400/401/402/404/429/500
+- [x] Manejo de errores HTTP 400/401/402/404/429 en Baserow y Brevo.
+- [ ] Timeout explicito en Brevo. Pendiente: `EmailClient` no lo configura.
+- [ ] Mapeo especifico de 500/502/503 en Brevo. Pendiente: usan el mensaje generico.
 - [x] `pnpm check` no reporta errores
 - [x] `cargo build` compila sin errores ni warnings
-- [x] `register_account` envia codigo de 6 digitos y marca email como no verificado
-- [x] `login_account` lee `field_9645672` de Baserow y lo refleja en DB local
-- [x] `verify_email_code` valida codigo, marca verificado en local y actualiza Baserow
-- [x] `resend_verification_code` genera nuevo codigo y lo reenvia por email
-- [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend
-- [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`
-- [x] `verify_email_code` y `resend_verification_code` registrados en `invoke_handler`
-- [x] `delete_cloud_account` borra registro en Baserow via `delete_row` y limpia sesion local
-- [x] `change_cloud_email` verifica duplicado, actualiza Baserow, genera nuevo codigo y lo envia
-- [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`
+- [x] `register_account` genera codigo y marca email como no verificado en local.
+- [ ] `register_account` envia el codigo por email. Pendiente: `EmailClient` no envia
+      `X-Proxy-Key` y el proxy devuelve 401.
+- [x] `login_account` lee `field_9645672` de Baserow y lo refleja en DB local.
+- [x] `verify_email_code` valida el codigo y actualiza Baserow.
+- [ ] `verify_email_code` mantiene local y remoto consistentes si Baserow falla.
+      Pendiente: marca local antes del PATCH y no hace rollback.
+- [ ] `resend_verification_code` reenvia el email. Pendiente: mismo 401 del proxy.
+- [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend.
+- [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`.
+- [x] `verify_email_code` y `resend_verification_code` registrados en `invoke_handler`.
+- [x] `delete_cloud_account` borra registro en Baserow via `delete_row` y limpia sesion local.
+- [x] `change_cloud_email` verifica duplicado, actualiza Baserow y genera nuevo codigo.
+- [ ] `change_cloud_email` envia el codigo. Pendiente: mismo 401 del proxy.
+- [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`.
 - [x] Indicador visual en CloudTab: punto rojo + "Validacion pendiente" si email no verificado
 - [x] Interruptor "Auto-login" en la pestaña Nube cuando hay sesion activa
 - [x] Al activar/desactivar, la preferencia se persiste en `app_settings`
-- [x] Al reiniciar con auto-login activado, la sesion se restaura sin pedir credenciales
-- [x] Al hacer login/registro, datos de sesion persisten y auto-login se activa
-- [x] Al cerrar sesion, datos se limpian pero preferencia auto-login se conserva
-- [x] Al arrancar con auto-login, sync en segundo plano (silenciosa si falla)
-- [x] Indicador permanente de nube en barra superior (SVG + punto verde/gris/rojo)
-- [x] Al arrancar con auto-login, notice "Sesion de nube restaurada"
-- [x] Sincronizacion bidireccional funcional probada contra Baserow real
-  - config: bidireccional (insercion de configs remotas nuevas)
-  - profiles: bidireccional con last-modified-wins y soft-delete propagado
-  - sessions: bidireccional (insercion de sesiones remotas nuevas y borrado propagado)
-  - session_questions: bidireccional (insercion de preguntas remotas nuevas y borrado propagado)
+- [ ] Al reiniciar con auto-login activado, la sesion se restaura sin pedir credenciales.
+      Pendiente: `setup()` no comprueba que `cloud_session_user_id` no este vacio.
+- [x] Al hacer login/registro, datos de sesion persisten y auto-login se activa.
+- [x] Al cerrar sesion, datos se limpian pero preferencia auto-login se conserva.
+- [ ] Al arrancar con auto-login, sync silenciosa. Pendiente: el `await` sin `try/catch`
+      interrumpe `onMount` si falla.
+- [x] Indicador permanente de nube en barra superior (SVG + punto verde/gris/rojo).
+- [x] Al arrancar con auto-login se muestra notice; si el email no esta verificado,
+      el texto pide verificarlo.
+- [ ] Sincronizacion bidireccional probada contra Baserow real despues de multiasignatura
+      y parental. Pendiente: `subject` usa un field placeholder y las escrituras locales
+      de sesiones/preguntas no actualizan `updated_at`.
+  - config: LWW bidireccional de 4 claves LLM y 5 parentales.
+  - profiles: LWW, prompts por asignatura y soft-delete propagado.
+  - sessions: condicionada a que exista el perfil local.
+  - session_questions: condicionada a que exista la sesion local.
+- [x] Las 5 claves parentales (`parental_enabled`, `parental_daily_limit_minutes`,
+      `parental_state_date`, `parental_state_used_seconds`,
+      `parental_state_bonus_seconds`) se sincronizan via `user_config`.
+- [x] Los prompts por asignatura se sincronizan en `field_12324504`.
+- [ ] El `subject` de las sesiones usa un field ID real en Baserow. Pendiente: el
+      codigo usa `field_PENDIENTE_SESSION_SUBJECT`.
 - [x] Recuperacion de perfiles eliminados visibles en zona adulta con boton "Recuperar"
 - [x] `recover_profile` recupera perfil + sesiones + preguntas (`deleted_at = NULL`)
 - [x] `list_deleted_profiles` devuelve perfiles con `deleted_at IS NOT NULL` (solo zona adulta)
@@ -857,22 +1000,60 @@ if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
 - [x] `write_remote_profiles` recupera perfil local si remoto esta activo y es mas reciente
 - [x] Las eliminaciones y recuperaciones respetan last-modified-wins en todas las tablas
       (no se pierde una recuperacion local por una eliminacion remota antigua, ni viceversa)
-- [x] `syncNow`, `deleteProfile`, `recoverProfile` y `saveProfile` refrescan la UI tras sync
-- [x] Proxy valida `X-Proxy-Key` (shared secret) contra `SHARED_SECRETS`
-- [x] Proxy valida `X-User-Id` contra tabla de cuentas (excepto GET/HEAD de cuentas)
-- [x] `BaserowClient` envia `X-Proxy-Key` y `X-User-Id` en cada peticion
-- [x] URLs del proxy configurables via `.env` (`PROXY_BASEROW_URL`, `PROXY_BREVO_URL`)
-- [x] `SHARED_SECRETS` soporta lista separada por comas para rotacion de secretos
-- [x] `build.rs` inyecta variables del `.env` como `cargo:rustc-env`
+- [x] `syncNow`, `deleteProfile`, `recoverProfile`, `saveProfile`, `deleteSession`,
+      `recoverSession`, `saveLLMConfig` y `saveParentalConfig` refrescan o disparan sync.
+- [x] Proxy valida `X-Proxy-Key` (shared secret) contra `SHARED_SECRETS`.
+- [x] Proxy valida `X-User-Id` contra tabla de cuentas (excepto GET/HEAD de cuentas).
+- [ ] Proxy permite el POST de creacion de cuentas sin `X-User-Id`. Pendiente: hoy
+      devuelve 401 y el registro no puede completarse.
+- [x] `BaserowClient` envia `X-Proxy-Key` y `X-User-Id` en cada peticion.
+- [x] URLs del proxy configurables via `.env` (`PROXY_BASEROW_URL`, `PROXY_BREVO_URL`).
+- [ ] La app selecciona el primer valor de `SHARED_SECRETS` cuando es una lista.
+      Pendiente: `baserow.rs` envia el valor completo.
+- [x] `build.rs` inyecta variables del `.env` como `cargo:rustc-env`.
+- [ ] `.env` queda fuera del bundle. Pendiente: se copia y se declara como recurso.
 - [x] Soft-delete individual de sesiones (`delete_session`/`recover_session`) se propaga via sync
 - [x] `purge_old_sessions` elimina fisicamente sesiones con `deleted_at > 30 días` — solo local, no toca Baserow
-- [x] `write_remote_sessions` inserta sesiones remotas nuevas en local
-- [x] `write_remote_session_questions` inserta preguntas remotas nuevas en local
+- [x] `write_remote_sessions` inserta sesiones remotas nuevas si existe el perfil local;
+      si no, las ignora y anade un error.
+- [x] `write_remote_session_questions` inserta preguntas remotas nuevas si existe la
+      sesion local; si no, las ignora y anade un error.
+- [ ] `is_correct` se conserva al descargar preguntas. Pendiente: el boolean JSON se
+      parsea con `value_to_i64` y se guarda como NULL.
 - [ ] Manejo de errores de red implementado (sin bloqueo de app)
   - Errores capturados y propagados como strings
   - Falta indicador visual "Sin conexion"
-- [x] Persistencia de sesion entre reinicios
-  - `user_id`, `user_name` y `email` se guardan en `app_settings` y se restauran
-    en memoria al arrancar si `cloud_auto_login = "true"`
+- [ ] Persistencia de sesion entre reinicios
+  - `user_id`, `user_name` y `email` se guardan en `app_settings`.
+  - Pendiente: no se restaura si `cloud_auto_login = "true"` pero `user_id` es vacio;
+    hoy se crea una sesion fantasma.
 - [ ] Compatibilidad hacia atras: usuarios existentes no pierden datos ni tienen
       errores al actualizar
+
+## Pendientes conocidos de implementacion
+
+Estos puntos estan detectados en el codigo actual y afectan a afirmaciones de esta
+especificacion:
+
+1. `EmailClient` no envia `X-Proxy-Key`; los 5 comandos de email y los envios de codigo
+   de verificacion devuelven 401 contra el proxy.
+2. El proxy no permite el `POST` de creacion en `accounts` sin `X-User-Id`; el registro
+   falla antes de crear la cuenta.
+3. `SHARED_SECRETS` no se divide en `baserow.rs`; una lista con comas no autentica.
+4. `sessions.subject` usa `field_PENDIENTE_SESSION_SUBJECT`; falta crear el field real.
+5. Las escrituras locales de sesiones y preguntas no actualizan `updated_at`; el LWW de
+   progreso no es fiable.
+6. `is_correct` no se parsea como boolean al descargar preguntas; se guarda NULL.
+7. `setup()` restaura una sesion con `cloud_session_user_id` vacio; el auto-login puede
+   crear una sesion fantasma tras logout o borrado de cuenta.
+8. `delete_cloud_account` no limpia `cloud_auto_login`; el frontend y la DB quedan
+   incoherentes.
+9. `verify_email_code` marca local antes del PATCH y no hace rollback si Baserow falla.
+10. `CloudTab` esconde el cierre de sesion con email no verificado y esconde cambiar
+    email/eliminar cuenta con email verificado.
+11. `.env` se copia y se declara recurso del bundle; los tokens pueden viajar en el
+    artefacto.
+12. `EmailClient` no configura timeout explicito y no mapea 500/502/503.
+13. `needs_reformulation` y `reformulated_text` existen en SQLite pero no se sincronizan.
+14. El estado parental diario se sincroniza por claves sueltas con LWW; en una cuenta
+    compartida entre dispositivos puede mezclar dias o consumo.

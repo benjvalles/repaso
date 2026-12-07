@@ -4,6 +4,15 @@
 
 Aplicación multiplataforma (escritorio + Android) para que niños repasen matemáticas mediante sesiones cortas, explicaciones motivadoras y seguimiento de progreso. La app debe servir para uso domestico y, en una fase posterior, profesional.
 
+## Especificaciones
+
+La documentación normativa de los módulos vive en `specs/`:
+
+- `specs/CLOUD.md`: autenticación, verificación de email, sincronización con Baserow, auto-login, proxy y email transaccional.
+- `specs/PARENTAL.md`: control parental Android, límites, bloqueo, bonus y sincronización.
+
+Antes de implementar o revisar estos módulos, cualquier asistente o LLM debe consultar la especificación correspondiente. Si el código y la especificación difieren, las secciones de pendientes y limitaciones conocidas de cada spec indican el estado real y los bloqueos pendientes.
+
 ## Stack
 
 - Escritorio: Tauri 2 (Windows, Linux, macOS).

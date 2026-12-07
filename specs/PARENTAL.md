@@ -1,0 +1,483 @@
+# Especificacion: Control parental (Android)
+
+## Resumen
+
+El control parental es una funcion opcional y exclusiva de Android. El adulto activa un
+limite diario de uso desde la Zona adulta. Un `AccessibilityService` mide el tiempo de
+las apps no permitidas y, cuando se agota el limite, muestra un overlay de bloqueo sobre
+ellas. La app de Mates, las llamadas, el teclado y la interfaz del sistema no se
+bloquean.
+
+El niño puede ganar tiempo extra completando una sesion de 10 preguntas y acertando mas
+de 5. El bonus es de 60 minutos si el tiempo ya estaba agotado y de 30 minutos si no.
+El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`.
+
+## Alcance
+
+- Solo Android. En escritorio la pestaña no se muestra y las funciones nativas no
+  existen.
+- El control es global para el dispositivo, no por perfil infantil.
+- No incluye horarios, limites por app ni control remoto en tiempo real.
+- La sincronizacion publica el estado en la nube, pero no hay una pantalla de padre
+  dedicada en otro dispositivo. El adulto lo consulta en la pestaña Control parental.
+- El bloqueo se apoya en accesibilidad y en el permiso de dibujar sobre otras apps.
+
+## Actores
+
+- **Adulto**: activa y configura el control, concede permisos, reinicia el tiempo y
+  consulta el estado.
+- **Niño**: usa el dispositivo, ve el tiempo restante y puede aprobar la sesion de 10
+  preguntas para obtener bonus.
+- **Android**: ejecuta el servicio de accesibilidad, informa del paquete en primer plano
+  y muestra el overlay.
+- **Baserow**: almacena las claves parentales dentro de `user_config` cuando hay una
+  cuenta de nube verificada.
+
+## Funcionalidad
+
+1. El adulto puede **activar o desactivar** el control parental desde la Zona adulta.
+2. El adulto puede configurar un **limite diario en minutos**, con presets de 30, 45 y
+   60 minutos y un campo personalizado.
+3. El sistema mide el uso de las apps no permitidas mientras el control esta activo.
+4. Al llegar a cero, se muestra un **overlay de bloqueo** sobre las apps bloqueadas.
+5. El niño puede abrir Mates desde el overlay y responder una **sesion de aprobacion**
+   de 10 preguntas.
+6. Si acierta mas de 5, se concede **bonus de tiempo**: 60 minutos si estaba agotado,
+   30 minutos si aun quedaba tiempo.
+7. El bonus se acumula y **no tiene tope diario**.
+8. Al cambiar el dia local, el consumo y el bonus se reinician de forma perezosa.
+9. El adulto puede **reiniciar el consumo de hoy** desde el panel adulto.
+10. La pestaña muestra el **estado de los permisos** de accesibilidad, overlay, acceso
+    de uso y ajustes restringidos, con botones para abrir cada ajuste.
+11. La zona infantil muestra el tiempo restante y, si esta agotado, un aviso para
+    aprobar la sesion de 10 preguntas.
+12. Las cinco claves parentales se **sincronizan con Baserow** mediante
+    `user_config` cuando hay sesion de nube verificada.
+
+## Criterios de aceptacion
+
+- [x] Existe una pestaña "Control parental" en la Zona adulta.
+- [x] La pestaña solo se renderiza en Android (`isAndroid`).
+- [x] El panel adulto tiene un toggle de activacion.
+- [x] El limite diario admite 30, 45, 60 y un valor personalizado entre 5 y 1440.
+- [x] El panel muestra restante, consumido, bonus, limite y estado
+      desactivado/activo/agotado.
+- [x] Existe un asistente de permisos con accesibilidad, overlay, acceso de uso y
+      ajustes restringidos.
+- [x] El asistente abre el ajuste correspondiente y se refresca al volver a la app.
+- [x] Existe un boton "Reiniciar tiempo de hoy".
+- [x] La zona infantil muestra el tiempo restante en la seleccion de perfil.
+- [x] La cabecera de sesion muestra el tiempo restante o "Tiempo agotado".
+- [x] El servicio de accesibilidad mide el uso de apps no permitidas.
+- [x] El overlay se muestra sobre apps bloqueadas cuando el tiempo llega a cero.
+- [x] Mates, el dialer, el teclado y System UI estan permitidos; el launcher se bloquea
+      pero no consume tiempo.
+- [x] El overlay incluye un boton para abrir Mates y no muestra contador.
+- [x] El bonus se concede con 10 preguntas y mas de 5 aciertos.
+- [x] El bonus es de 60 minutos si estaba bloqueado y de 30 si no.
+- [x] El bonus se acumula sin tope diario.
+- [x] El reset diario es perezoso y usa la fecha local.
+- [x] La tabla local `parental_bonus_log` registra las aprobaciones.
+- [x] Las cinco claves parentales se sincronizan por `user_config`.
+- [x] Hay tests Rust para los bonus de 60, 30 y el rechazo con 5 aciertos.
+- [ ] `get_parental_config` exige Zona adulta. Pendiente: el comando no comprueba
+      `adult_unlocked`.
+- [ ] La deteccion de ajustes restringidos es real. Pendiente: se infiere desde la
+      accesibilidad.
+- [ ] El overlay se retira inmediatamente al reiniciar el tiempo. Pendiente: se retira
+      en el siguiente tick de 5 segundos o al cambiar de ventana.
+
+## Reglas de negocio
+
+1. **Limite diario**: entre 5 y 1440 minutos. Valor por defecto: 60 minutos.
+2. **Reset diario**: al consultar el estado, si `parental_state_date` no es la fecha
+   local actual, se ponen a cero `used_seconds` y `bonus_seconds`.
+3. **Calculo**:
+   `remaining = daily_limit_minutes * 60 + bonus_seconds - used_seconds`, con minimo 0.
+   `blocked = enabled && remaining == 0`.
+4. **Consumo**: solo descuentan tiempo las apps que no estan en la allowlist. Mates,
+   dialer, teclado, System UI y launcher no consumen.
+5. **Allowlist**: `es.benjamin.mates`, `com.android.systemui`, el dialer por defecto y
+   el teclado por defecto. El launcher no esta en la allowlist de bloqueo, pero se
+   excluye del consumo.
+6. **Teclado**: los eventos del IME se ignoran y el IME esta permitido. Si el teclado
+   aparece sobre una app no permitida, el servicio sigue midiendo esa app de fondo; no
+   es una pausa general del contador.
+7. **Bloqueo**: el overlay se muestra sobre cualquier paquete que no este permitido
+   cuando `blocked` es true. System UI no se bloquea.
+8. **Bonus**: solo se concede al terminar una sesion de exactamente 10 preguntas con
+   `correct_count > 5` y control activo. Si `blocked` era true, suma 60 minutos; si no,
+   30 minutos.
+9. **Bonus acumulable**: no hay tope diario. El bonus caduca con el reset diario.
+10. **Reset manual**: `reset_parental_time` pone `used_seconds` a 0, pero conserva el
+    bonus.
+11. **Guarda adulta**: `set_parental_config` y `reset_parental_time` requieren la Zona
+    adulta desbloqueada. `get_parental_config`, `get_parental_status` y
+    `get_parental_permissions` no la requieren; el estado es necesario para la vista
+    del niño.
+12. **Sin conexion**: el control funciona con SQLite. La sincronizacion con Baserow es
+    independiente y no bloquea el bloqueo local.
+13. **Sync**: las cinco claves parentales se sincronizan con `user_config` usando
+    last-writer-wins por clave. El log de bonus no se sincroniza.
+
+## Flujos
+
+### Activacion
+
+1. El adulto desbloquea la Zona adulta y abre "Control parental".
+2. Activa el toggle.
+3. Configura el limite diario.
+4. Pulsa "Guardar".
+5. El backend guarda `parental_enabled` y `parental_daily_limit_minutes`.
+6. Si hay sesion de nube verificada, el frontend ejecuta `sync_all_data`.
+7. Se recarga el panel parental.
+
+### Consumo y bloqueo
+
+1. El servicio de accesibilidad recibe cambios de ventana.
+2. Identifica el paquete en primer plano.
+3. Si el paquete no esta permitido y el control esta activo, suma segundos al consumo.
+4. Cada 5 segundos el servicio revisa el estado y actualiza el overlay.
+5. Si el tiempo llega a cero, se muestra el overlay sobre la app bloqueada.
+6. Si la pantalla se apaga, no se suma tiempo y se oculta el overlay.
+7. Si el niño cambia a Mates, el dialer, el teclado o System UI, el overlay se oculta.
+
+### Aprobacion y bonus
+
+1. El niño abre Mates desde el overlay o desde el launcher.
+2. Inicia una sesion de 10 preguntas.
+3. Al responder la ultima pregunta, `submit_answer` detecta que la sesion termino.
+4. Si el control esta activo, `total_questions == 10` y `correct_count > 5`, se concede
+   el bonus.
+5. El bonus se suma a `parental_state_bonus_seconds`.
+6. Se inserta una fila en `parental_bonus_log`.
+7. El niño vuelve a la zona infantil y el estado se refresca al cambiar de vista.
+
+### Reset manual
+
+1. El adulto pulsa "Reiniciar tiempo de hoy".
+2. `reset_parental_time` pone `used_seconds` a 0.
+3. El bonus se conserva.
+4. El overlay desaparece en el siguiente tick o al cambiar de ventana.
+
+### Permisos
+
+1. El adulto abre el asistente.
+2. El panel consulta `get_parental_permissions`.
+3. Los pasos obligatorios son accesibilidad y overlay.
+4. El acceso de uso es opcional y recomendado.
+5. Ajustes restringidos es un paso informativo para Android 13+; se considera resuelto
+   si Android es anterior a 13 o si la accesibilidad ya esta activa.
+6. Cada boton llama a `open_parental_settings` con `accessibility`, `overlay`, `usage` o
+   `restricted`.
+7. El panel refresca permisos cada 2 segundos mientras esta visible, al recuperar foco
+   y al cambiar la visibilidad de la pagina.
+
+### Sincronizacion
+
+1. Las claves parentales estan en `SYNCED_SETTING_KEYS`.
+2. `sync_all_data` sube las locales mas recientes y descarga las remotas mas recientes.
+3. La comparacion es por `updated_at` de cada clave.
+4. `parental_bonus_log` no se envia a Baserow.
+5. Al guardar la configuracion parental se dispara sync si la sesion esta verificada.
+6. Al reiniciar el tiempo no se dispara sync; el cambio se envia en la siguiente
+   sincronizacion.
+
+## Modelo de datos
+
+### `app_settings`
+
+| Clave | Valor | Descripcion |
+|-------|-------|-------------|
+| `parental_enabled` | `"true"`/`"false"` | Control activo o desactivado |
+| `parental_daily_limit_minutes` | numero | Limite diario en minutos |
+| `parental_state_date` | `YYYY-MM-DD` | Fecha local del estado |
+| `parental_state_used_seconds` | numero | Segundos consumidos hoy |
+| `parental_state_bonus_seconds` | numero | Segundos de bonus acumulados hoy |
+
+Cada escritura actualiza `updated_at` en formato RFC3339 UTC. No hay migracion dedicada:
+las claves se crean bajo demanda y la tabla de log se crea con `CREATE TABLE IF NOT
+EXISTS`.
+
+### `parental_bonus_log`
+
+```sql
+CREATE TABLE IF NOT EXISTS parental_bonus_log (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    minutes INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+```
+
+- Solo local. No se sincroniza.
+- Se escribe al conceder un bonus.
+- No tiene UI de consulta.
+- No se borra en `reset_local_data`.
+
+### Tipos
+
+```rust
+struct ParentalConfig {
+    enabled: bool,
+    daily_limit_minutes: u32,
+    updated_at: String,
+}
+
+struct SetParentalConfigRequest {
+    enabled: bool,
+    daily_limit_minutes: u32,
+}
+
+struct ParentalStatus {
+    date: String,
+    enabled: bool,
+    daily_limit_minutes: u32,
+    used_seconds: u64,
+    bonus_seconds: u64,
+    remaining_seconds: u64,
+    blocked: bool,
+}
+
+struct ParentalPermissions {
+    android: bool,
+    accessibility: bool,
+    overlay: bool,
+    usage: bool,
+    restricted: bool,
+}
+```
+
+`ParentalConfig.updated_at` se calcula como el maximo de `updated_at` de
+`parental_enabled` y `parental_daily_limit_minutes`; no incluye el estado diario.
+
+## Backend
+
+### Comandos Tauri
+
+| Comando | Firma | Guarda adulta |
+|---------|-------|---------------|
+| `get_parental_config` | `() -> Result<ParentalConfig, String>` | No |
+| `set_parental_config` | `(request: SetParentalConfigRequest) -> Result<ParentalConfig, String>` | Si |
+| `get_parental_status` | `() -> Result<ParentalStatus, String>` | No |
+| `reset_parental_time` | `() -> Result<ParentalStatus, String>` | Si |
+| `get_parental_permissions` | `() -> Result<ParentalPermissions, String>` | No |
+| `open_parental_settings` | `(kind: String) -> Result<(), String>` | No |
+
+- `set_parental_config` valida `5..=1440`.
+- `open_parental_settings` acepta `accessibility`, `overlay`, `usage` y `restricted`.
+- En escritorio, `get_parental_permissions` devuelve todo `false` y
+  `open_parental_settings` devuelve error.
+- Los comandos de configuracion y estado existen tambien en escritorio y operan sobre
+  SQLite, aunque la UI no los use.
+
+### Puente JNI
+
+Funciones exportadas desde Rust y llamadas desde Kotlin:
+
+- `nativeSetDbPath(String)`
+- `nativeIsEnabled() -> boolean`
+- `nativeIsBlocked() -> boolean`
+- `nativeAddUsage(long) -> boolean`
+- `nativeIsPackageAllowed(String) -> boolean`
+- `nativeSetDialerPackage(String)`
+- `nativeSetImePackage(String)`
+
+El puente usa una conexion SQLite propia y estatica. La ruta es
+`getDataDir()/mates.sqlite3`, la misma que usa Tauri en Android.
+
+## Android nativo
+
+### Archivos
+
+- `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/ParentalBlockService.kt`
+- `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/ParentalBridge.java`
+- `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/MainActivity.kt`
+- `src-tauri/gen/android/app/src/main/AndroidManifest.xml`
+- `src-tauri/gen/android/app/src/main/res/xml/accessibility_service_config.xml`
+- `src-tauri/gen/android/app/src/main/res/layout/overlay_bloqueo.xml`
+- `src-tauri/gen/android/app/src/main/res/values/strings.xml`
+- `src-tauri/gen/android/app/proguard-rules.pro`
+
+Si se regenera `gen/android` con `pnpm android:init`, hay que volver a aplicar estos
+cambios.
+
+### Manifiesto
+
+El servicio se declara con:
+
+- `android:name=".ParentalBlockService"`
+- `android:exported="true"`
+- `android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"`
+- intent-filter `android.accessibilityservice.AccessibilityService`
+- meta-data `android.accessibilityservice` -> `@xml/accessibility_service_config`
+
+Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
+`QUERY_ALL_PACKAGES`.
+
+### Configuracion de accesibilidad
+
+`accessibility_service_config.xml`:
+
+- `accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"`
+- `accessibilityFeedbackType="feedbackGeneric"`
+- `accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"`
+- `notificationTimeout="100"`
+- `canRetrieveWindowContent="true"`
+- `description="@string/accessibility_service_description"`
+
+### Servicio y medicion
+
+- `onAccessibilityEvent` acepta `TYPE_WINDOW_STATE_CHANGED` y `TYPE_WINDOWS_CHANGED`.
+- Si `event.packageName` es nulo, usa `UsageStatsManager.queryUsageStats` con una
+  ventana de 60 segundos y el mayor `lastTimeUsed`.
+- Un ticker cada 5000 ms ejecuta la medicion y actualiza el overlay.
+- `flushUsage` acota cada intervalo a 10 segundos como maximo.
+- No suma si la pantalla esta apagada, si el control esta desactivado o si ya esta
+  bloqueado.
+- Ignora Mates, System UI, launcher, dialer, IME y paquetes permitidos.
+- Hay una gracia de 1.5 segundos para eventos propios al mostrar el overlay.
+- Al abrir Mates desde el overlay, se suprime el overlay durante 4 segundos.
+
+### Overlay
+
+- `LinearLayout` a pantalla completa, fondo `#0F172A`, texto claro.
+- Vista raiz clickable y focusable para consumir toques.
+- `TYPE_APPLICATION_OVERLAY` en Android O o superior; `TYPE_PHONE` en versiones
+  anteriores.
+- `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN`, `PixelFormat.TRANSLUCENT`.
+- `Gravity.TOP | Gravity.START`.
+- Comprueba `Settings.canDrawOverlays` antes de mostrarse.
+- Contenido: emoji de cara triste, titulo, mensaje y boton "Pedir mas tiempo".
+- Sin contador.
+- Se oculta si el paquete esta permitido, si no esta bloqueado, si la pantalla se apaga
+  o si el servicio se destruye.
+
+### Permisos
+
+- Accesibilidad: `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES`.
+- Overlay: `Settings.canDrawOverlays`.
+- Acceso de uso: `AppOpsManager` con `OPSTR_GET_USAGE_STATS`.
+- Ajustes restringidos: se considera resuelto si Android es anterior a 13 o si la
+  accesibilidad ya esta activa. No hay comprobacion directa.
+- `openSettings`:
+  - `accessibility`: `ACTION_ACCESSIBILITY_DETAILS_SETTINGS` con componente y fallback
+    a `ACTION_ACCESSIBILITY_SETTINGS`.
+  - `overlay`: `ACTION_MANAGE_OVERLAY_PERMISSION`.
+  - `usage`: `ACTION_USAGE_ACCESS_SETTINGS`.
+  - `restricted`: `ACTION_APPLICATION_DETAILS_SETTINGS`.
+
+### Ciclo de vida
+
+- `MainActivity` inicializa el puente y guarda la activity actual.
+- `ParentalBlockService.onCreate` y `onServiceConnected` inicializan el puente.
+- `onDestroy` quita el overlay y cancela el ticker.
+- `proguard-rules.pro` conserva `ParentalBridge` y `ParentalBlockService`.
+- `jni = "0.21"` solo se compila para Android.
+
+## Frontend
+
+### Pestaña
+
+- `AdultPanelView.svelte` anade "Control parental" al final, solo si `isAndroid`.
+- `isAndroid` se detecta con `navigator.userAgent.includes("Android")`.
+- En escritorio la pestaña no se monta.
+
+### Panel adulto
+
+`ParentalTab.svelte` incluye:
+
+- Asistente de permisos con 4 pasos y estados "Concedido", "Pendiente", "Opcional" y
+  "Revisar".
+- Toggle de activacion.
+- Campo numerico con `min=5` y `max=1440`.
+- Presets 30, 45 y 60.
+- Boton Guardar.
+- Boton Reiniciar tiempo de hoy.
+- Tarjeta de estado con restante, consumido, bonus, limite y texto de estado.
+
+El intervalo de 2 segundos solo recarga permisos, no el estado de tiempo. El estado se
+recarga al montar, al guardar y al reiniciar.
+
+### Zona infantil
+
+- `ChildSelectView` muestra un banner si `parentalStatus.enabled`.
+- Si esta bloqueado: "Tiempo agotado" y explicacion de las 10 preguntas.
+- Si no: tiempo restante.
+- `ChildSessionView` muestra el tiempo restante o "Tiempo agotado" en la cabecera.
+- `App.svelte` recarga el estado al entrar en `child_select` o `child_session`.
+- No hay polling ni cuenta atras. Si el niño vuelve a la misma pantalla desde segundo
+  plano, el valor puede quedar obsoleto hasta un cambio de vista.
+
+## Sincronizacion
+
+- Las cinco claves estan en `SYNCED_SETTING_KEYS`: 4 de LLM y 5 parentales.
+- `read_local_app_settings` y el filtro de filas remotas solo aceptan esas claves.
+- `sync_config_table` hace upload y download con LWW por `updated_at`.
+- `parental_bonus_log` no se sincroniza.
+- Al guardar la configuracion parental se ejecuta `sync_all_data` si hay sesion
+  verificada.
+- El estado diario se sincroniza por claves sueltas, no como entidad. En una cuenta
+  compartida entre dispositivos, el LWW por clave puede mezclar dias o consumo.
+
+## Tests
+
+- `concede_una_hora_si_el_tiempo_esta_agotado`.
+- `concede_media_hora_si_queda_tiempo`.
+- `no_concede_bonus_con_cinco_aciertos`.
+
+No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
+
+## Limitaciones conocidas
+
+1. `get_parental_config` no exige Zona adulta.
+2. El permiso de ajustes restringidos no se comprueba de verdad; se infiere desde la
+   accesibilidad.
+3. La guia de ajustes restringidos es el paso 4, no el primero.
+4. El teclado no pausa el contador de una app no permitida que sigue en primer plano.
+5. El overlay no se retira de forma inmediata al reiniciar el tiempo; depende del tick.
+6. El overlay usa un emoji, no una imagen.
+7. La vista del niño no se refresca al volver del segundo plano a la misma pantalla.
+8. Durante la sesion bloqueada solo se muestra "Tiempo agotado"; el aviso completo de
+   las 10 preguntas esta en la seleccion de perfil y en el overlay.
+9. No hay una vista o rol de padre dedicado en otro dispositivo; solo se sincronizan las
+   claves.
+10. El bonus no tiene deduplicacion por sesion ni transaccion entre el bonus y el log.
+11. `reset_local_data` no borra `parental_bonus_log`.
+12. La tarjeta de estado del panel adulto no se refresca con el intervalo de 2 segundos.
+13. Los comandos de configuracion y estado existen tambien en escritorio.
+14. El estado diario se sincroniza por claves sueltas con LWW.
+15. `ParentalConfig.updated_at` solo refleja las claves de configuracion, no el estado.
+
+## Dependencias
+
+- Android con `minSdk 24` y `targetSdk 36`.
+- Permiso de accesibilidad.
+- Permiso `SYSTEM_ALERT_WINDOW`.
+- Acceso de uso opcional y recomendado.
+- En Android 13+ con instalacion manual, permitir ajustes restringidos.
+- SQLite local.
+- Baserow y `user_config` para la sincronizacion.
+- Dependencia Rust `jni` solo en Android.
+
+## Definicion de Done
+
+- [x] Codigo backend y frontend implementado.
+- [x] Pestana visible solo en Android.
+- [x] Toggle, limite, presets y campo personalizado.
+- [x] Estado de tiempo y bloqueo.
+- [x] Asistente de permisos.
+- [x] Boton de reinicio.
+- [x] Servicio de accesibilidad y overlay.
+- [x] Allowlist de Mates, dialer, teclado y System UI.
+- [x] Launcher bloqueado pero no contabilizado.
+- [x] Bonus de 60/30 minutos con 10 preguntas y mas de 5 aciertos.
+- [x] Reset diario perezoso.
+- [x] Tabla `parental_bonus_log`.
+- [x] Sync de las cinco claves por `user_config`.
+- [x] Tests Rust del bonus.
+- [ ] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
+- [ ] Deteccion real de ajustes restringidos.
+- [ ] Deduplicacion y transaccionalidad del bonus y el log.
+- [ ] Limpieza de `parental_bonus_log` en `reset_local_data`.
