@@ -74,6 +74,12 @@
     {/if}
   </div>
 
+  {#if parentalStatus?.enabled && parentalStatus.blocked}
+    <p class="parental-warning">
+      Tiempo agotado. Responde una sesión de 10 preguntas y acierta más de 5 para ganar tiempo extra.
+    </p>
+  {/if}
+
   <div class="question-card">
     <div class="question-meta">
       <span class="badge concept">{currentQuestion.concept}</span>
@@ -149,6 +155,17 @@
   .parental-time.blocked {
     background: #f6dfdf;
     color: #983838;
+  }
+
+  .parental-warning {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid #f0c8c8;
+    border-radius: 12px;
+    background: #fdf1f1;
+    color: #983838;
+    font-size: 0.9rem;
+    font-weight: 600;
   }
 
   .btn-spinner {

@@ -39,6 +39,21 @@
     }
     await appState.purgeOldSessions()
   })
+
+  onMount(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible" && appState.isAndroid &&
+        (appState.view === "child_select" || appState.view === "child_session")) {
+        appState.loadParentalStatus()
+      }
+    }
+    document.addEventListener("visibilitychange", refresh)
+    window.addEventListener("focus", refresh)
+    return () => {
+      document.removeEventListener("visibilitychange", refresh)
+      window.removeEventListener("focus", refresh)
+    }
+  })
 </script>
 
 <main class="shell">

@@ -303,7 +303,7 @@ Permisos necesarios en el dispositivo:
 
 1. Accesibilidad: Ajustes > Accesibilidad > Control parental de Mates.
 2. Dibujar sobre otras apps: Ajustes > Apps > Mates > Dibujar sobre otras apps.
-3. Acceso de uso: Ajustes > Apps > Acceso especial > Acceso de uso > Mates.
+3. Acceso de uso (recomendado): Ajustes > Apps > Acceso especial > Acceso de uso > Mates.
 4. Android 13+: en la información de la app, menú de tres puntos > Permitir ajustes restringidos.
 
 La pestaña Control parental incluye un asistente que muestra el estado de cada permiso, abre el ajuste correspondiente y se actualiza al volver a la app.

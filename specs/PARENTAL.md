@@ -80,12 +80,11 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] La tabla local `parental_bonus_log` registra las aprobaciones.
 - [x] Las cinco claves parentales se sincronizan por `user_config`.
 - [x] Hay tests Rust para los bonus de 60, 30 y el rechazo con 5 aciertos.
-- [ ] `get_parental_config` exige Zona adulta. Pendiente: el comando no comprueba
-      `adult_unlocked`.
+- [x] `get_parental_config`, `set_parental_config` y `reset_parental_time` exigen Zona
+      adulta desbloqueada.
 - [ ] La deteccion de ajustes restringidos es real. Pendiente: se infiere desde la
       accesibilidad.
-- [ ] El overlay se retira inmediatamente al reiniciar el tiempo. Pendiente: se retira
-      en el siguiente tick de 5 segundos o al cambiar de ventana.
+- [x] El overlay se retira inmediatamente al reiniciar el tiempo o al conceder un bonus.
 
 ## Reglas de negocio
 
@@ -100,9 +99,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 5. **Allowlist**: `es.benjamin.mates`, `com.android.systemui`, el dialer por defecto y
    el teclado por defecto. El launcher no esta en la allowlist de bloqueo, pero se
    excluye del consumo.
-6. **Teclado**: los eventos del IME se ignoran y el IME esta permitido. Si el teclado
-   aparece sobre una app no permitida, el servicio sigue midiendo esa app de fondo; no
-   es una pausa general del contador.
+6. **Teclado**: los eventos del IME se ignoran y el IME esta permitido. Mientras el
+   teclado esta visible, el servicio pausa el consumo. Al cerrarse, reanuda la medicion
+   de la app de fondo.
 7. **Bloqueo**: el overlay se muestra sobre cualquier paquete que no este permitido
    cuando `blocked` es true. System UI no se bloquea.
 8. **Bonus**: solo se concede al terminar una sesion de exactamente 10 preguntas con
@@ -111,9 +110,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 9. **Bonus acumulable**: no hay tope diario. El bonus caduca con el reset diario.
 10. **Reset manual**: `reset_parental_time` pone `used_seconds` a 0, pero conserva el
     bonus.
-11. **Guarda adulta**: `set_parental_config` y `reset_parental_time` requieren la Zona
-    adulta desbloqueada. `get_parental_config`, `get_parental_status` y
-    `get_parental_permissions` no la requieren; el estado es necesario para la vista
+11. **Guarda adulta**: `get_parental_config`, `set_parental_config` y
+    `reset_parental_time` requieren la Zona adulta desbloqueada. `get_parental_status`
+    y `get_parental_permissions` no la requieren; el estado es necesario para la vista
     del niño.
 12. **Sin conexion**: el control funciona con SQLite. La sincronizacion con Baserow es
     independiente y no bloquea el bloqueo local.
@@ -158,7 +157,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 1. El adulto pulsa "Reiniciar tiempo de hoy".
 2. `reset_parental_time` pone `used_seconds` a 0.
 3. El bonus se conserva.
-4. El overlay desaparece en el siguiente tick o al cambiar de ventana.
+4. `reset_parental_time` llama a `parental_android::hide_overlay`, que invoca
+   `ParentalBridge.hideOverlayNow` por JNI y retira el overlay de inmediato.
+5. Si hay sesion de nube verificada, el frontend ejecuta `sync_all_data`.
 
 ### Permisos
 
@@ -178,10 +179,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 1. Las claves parentales estan en `SYNCED_SETTING_KEYS`.
 2. `sync_all_data` sube las locales mas recientes y descarga las remotas mas recientes.
 3. La comparacion es por `updated_at` de cada clave.
-4. `parental_bonus_log` no se envia a Baserow.
-5. Al guardar la configuracion parental se dispara sync si la sesion esta verificada.
-6. Al reiniciar el tiempo no se dispara sync; el cambio se envia en la siguiente
-   sincronizacion.
+4. `parental_bonus_log` no se envía a Baserow.
+5. Al guardar la configuración parental se dispara sync si la sesión esta verificada.
+6. Al reiniciar el tiempo también se dispara sync si la sesión esta verificada.
 
 ## Modelo de datos
 
@@ -258,7 +258,7 @@ struct ParentalPermissions {
 
 | Comando | Firma | Guarda adulta |
 |---------|-------|---------------|
-| `get_parental_config` | `() -> Result<ParentalConfig, String>` | No |
+| `get_parental_config` | `() -> Result<ParentalConfig, String>` | Si |
 | `set_parental_config` | `(request: SetParentalConfigRequest) -> Result<ParentalConfig, String>` | Si |
 | `get_parental_status` | `() -> Result<ParentalStatus, String>` | No |
 | `reset_parental_time` | `() -> Result<ParentalStatus, String>` | Si |
@@ -336,9 +336,13 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - `flushUsage` acota cada intervalo a 10 segundos como maximo.
 - No suma si la pantalla esta apagada, si el control esta desactivado o si ya esta
   bloqueado.
-- Ignora Mates, System UI, launcher, dialer, IME y paquetes permitidos.
+- Ignora Mates, System UI, launcher, dialer y paquetes permitidos.
+- Mientras el IME esta visible, `imeVisible` pausa `flushUsage`; al volver a una ventana
+  no-IME se reanuda la medicion.
 - Hay una gracia de 1.5 segundos para eventos propios al mostrar el overlay.
 - Al abrir Mates desde el overlay, se suprime el overlay durante 4 segundos.
+- `reset_parental_time` y un bonus concedido llaman a `hideOverlayNow` por JNI para
+  retirar el overlay sin esperar al ticker.
 
 ### Overlay
 
@@ -349,7 +353,8 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN`, `PixelFormat.TRANSLUCENT`.
 - `Gravity.TOP | Gravity.START`.
 - Comprueba `Settings.canDrawOverlays` antes de mostrarse.
-- Contenido: emoji de cara triste, titulo, mensaje y boton "Pedir mas tiempo".
+- Contenido: imagen vectorial de cara triste (`ic_parental_sad`), titulo, mensaje y
+  boton "Pedir mas tiempo".
 - Sin contador.
 - Se oculta si el paquete esta permitido, si no esta bloqueado, si la pantalla se apaga
   o si el servicio se destruye.
@@ -389,7 +394,7 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 `ParentalTab.svelte` incluye:
 
 - Asistente de permisos con 4 pasos y estados "Concedido", "Pendiente", "Opcional" y
-  "Revisar".
+  "Revisar". "Ajustes restringidos" aparece primero para Android 13+.
 - Toggle de activacion.
 - Campo numerico con `min=5` y `max=1440`.
 - Presets 30, 45 y 60.
@@ -405,10 +410,11 @@ recarga al montar, al guardar y al reiniciar.
 - `ChildSelectView` muestra un banner si `parentalStatus.enabled`.
 - Si esta bloqueado: "Tiempo agotado" y explicacion de las 10 preguntas.
 - Si no: tiempo restante.
-- `ChildSessionView` muestra el tiempo restante o "Tiempo agotado" en la cabecera.
-- `App.svelte` recarga el estado al entrar en `child_select` o `child_session`.
-- No hay polling ni cuenta atras. Si el niño vuelve a la misma pantalla desde segundo
-  plano, el valor puede quedar obsoleto hasta un cambio de vista.
+- `ChildSessionView` muestra el tiempo restante en la cabecera. Si esta bloqueado,
+  muestra "Tiempo agotado" y un aviso para responder 10 preguntas y acertar mas de 5.
+- `App.svelte` recarga el estado al entrar en `child_select` o `child_session`, al
+  recuperar el foco y al volver a la app con `visibilitychange`.
+- No hay polling ni cuenta atras.
 
 ## Sincronizacion
 
@@ -416,8 +422,8 @@ recarga al montar, al guardar y al reiniciar.
 - `read_local_app_settings` y el filtro de filas remotas solo aceptan esas claves.
 - `sync_config_table` hace upload y download con LWW por `updated_at`.
 - `parental_bonus_log` no se sincroniza.
-- Al guardar la configuracion parental se ejecuta `sync_all_data` si hay sesion
-  verificada.
+- Al guardar la configuracion parental o reiniciar el tiempo se ejecuta `sync_all_data`
+  si hay sesion verificada.
 - El estado diario se sincroniza por claves sueltas, no como entidad. En una cuenta
   compartida entre dispositivos, el LWW por clave puede mezclar dias o consumo.
 
@@ -426,29 +432,20 @@ recarga al montar, al guardar y al reiniciar.
 - `concede_una_hora_si_el_tiempo_esta_agotado`.
 - `concede_media_hora_si_queda_tiempo`.
 - `no_concede_bonus_con_cinco_aciertos`.
+- `no_concede_bonus_dos_veces_para_la_misma_sesion`.
 
 No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
 
 ## Limitaciones conocidas
 
-1. `get_parental_config` no exige Zona adulta.
-2. El permiso de ajustes restringidos no se comprueba de verdad; se infiere desde la
+1. El permiso de ajustes restringidos no se comprueba de verdad; se infiere desde la
    accesibilidad.
-3. La guia de ajustes restringidos es el paso 4, no el primero.
-4. El teclado no pausa el contador de una app no permitida que sigue en primer plano.
-5. El overlay no se retira de forma inmediata al reiniciar el tiempo; depende del tick.
-6. El overlay usa un emoji, no una imagen.
-7. La vista del niño no se refresca al volver del segundo plano a la misma pantalla.
-8. Durante la sesion bloqueada solo se muestra "Tiempo agotado"; el aviso completo de
-   las 10 preguntas esta en la seleccion de perfil y en el overlay.
-9. No hay una vista o rol de padre dedicado en otro dispositivo; solo se sincronizan las
+2. No hay una vista o rol de padre dedicado en otro dispositivo; solo se sincronizan las
    claves.
-10. El bonus no tiene deduplicacion por sesion ni transaccion entre el bonus y el log.
-11. `reset_local_data` no borra `parental_bonus_log`.
-12. La tarjeta de estado del panel adulto no se refresca con el intervalo de 2 segundos.
-13. Los comandos de configuracion y estado existen tambien en escritorio.
-14. El estado diario se sincroniza por claves sueltas con LWW.
-15. `ParentalConfig.updated_at` solo refleja las claves de configuracion, no el estado.
+3. La tarjeta de estado del panel adulto no se refresca con el intervalo de 2 segundos.
+4. Los comandos de configuracion y estado existen tambien en escritorio.
+5. El estado diario se sincroniza por claves sueltas con LWW.
+6. `ParentalConfig.updated_at` solo refleja las claves de configuracion, no el estado.
 
 ## Dependencias
 
@@ -476,8 +473,14 @@ No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
 - [x] Reset diario perezoso.
 - [x] Tabla `parental_bonus_log`.
 - [x] Sync de las cinco claves por `user_config`.
-- [x] Tests Rust del bonus.
+- [x] Tests Rust del bonus, incluida la deduplicacion por sesion.
+- [x] `get_parental_config`, `set_parental_config` y `reset_parental_time` exigen Zona
+      adulta.
+- [x] El teclado pausa el consumo mientras esta visible.
+- [x] La sesion bloqueada muestra el aviso de las 10 preguntas.
+- [x] `reset_local_data` borra `parental_bonus_log`.
+- [x] El overlay se retira de inmediato al reiniciar el tiempo o conceder un bonus.
+- [x] La vista del niño refresca el estado al volver a la app.
+- [x] El bonus y el log se escriben en una transaccion.
 - [ ] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
 - [ ] Deteccion real de ajustes restringidos.
-- [ ] Deduplicacion y transaccionalidad del bonus y el log.
-- [ ] Limpieza de `parental_bonus_log` en `reset_local_data`.

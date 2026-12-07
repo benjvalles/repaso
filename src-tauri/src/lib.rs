@@ -166,6 +166,7 @@ fn reset_local_data(confirm_phrase: String, state: State<'_, AppState>) -> Resul
     db.execute("DELETE FROM session_questions", []).map_err(|err| format!("No se pudieron borrar preguntas: {err}"))?;
     db.execute("DELETE FROM sessions", []).map_err(|err| format!("No se pudieron borrar sesiones: {err}"))?;
     db.execute("DELETE FROM profiles", []).map_err(|err| format!("No se pudieron borrar los perfiles: {err}"))?;
+    db.execute("DELETE FROM parental_bonus_log", []).map_err(|err| format!("No se pudo borrar el log parental: {err}"))?;
     db.execute("DELETE FROM app_settings", []).map_err(|err| format!("No se pudo borrar la configuración: {err}"))?;
     *state.adult_unlocked.lock().map_err(|_| "No se pudo reiniciar la sesión adulta")? = false;
     Ok(())
@@ -608,13 +609,20 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
         ).map_err(|err| format!("No se pudo actualizar la sesion: {err}"))?;
 
         if finished {
-            if let Err(err) = grant_parental_bonus_if_earned(
+            match grant_parental_bonus_if_earned(
                 &db,
                 &request.session_id,
                 new_correct,
                 session.total_questions,
             ) {
-                eprintln!("[parental] No se pudo conceder el bonus: {err}");
+                Ok(Some(_)) => {
+                    #[cfg(target_os = "android")]
+                    {
+                        let _ = parental_android::hide_overlay();
+                    }
+                }
+                Ok(None) => {}
+                Err(err) => eprintln!("[parental] No se pudo conceder el bonus: {err}"),
             }
         }
 
@@ -1629,6 +1637,7 @@ fn get_tutor_dashboard(tutor_user_id: String, state: State<'_, AppState>) -> Res
 /// # Retorna
 /// Configuracion parental actual (`ParentalConfig`).
 fn get_parental_config(state: State<'_, AppState>) -> Result<ParentalConfig, String> {
+    require_adult_unlocked(&state)?;
     let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
     load_parental_config(&db)
 }
@@ -1679,6 +1688,10 @@ fn reset_parental_time(state: State<'_, AppState>) -> Result<ParentalStatus, Str
     require_adult_unlocked(&state)?;
     let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
     reset_parental_usage_today(&db)?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = parental_android::hide_overlay();
+    }
     load_parental_status(&db)
 }
 

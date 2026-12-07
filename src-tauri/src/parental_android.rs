@@ -84,6 +84,21 @@ pub fn open_settings(kind: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Pide al servicio de accesibilidad que retire el overlay inmediatamente.
+///
+/// # Retorna
+///
+/// * `Ok(())` si se pudo invocar a Kotlin.
+/// * `Err(String)` si no se pudo invocar a Kotlin.
+pub fn hide_overlay() -> Result<(), String> {
+    let vm = JAVA_VM.get().ok_or("JNI no inicializado")?;
+    let class = BRIDGE_CLASS.get().ok_or("Clase puente no inicializada")?;
+    let mut env = vm.attach_current_thread().map_err(|err| format!("JNI: {err}"))?;
+    env.call_static_method(class, "hideOverlayNow", "()V", &[])
+        .map_err(|err| format!("JNI hideOverlayNow: {err}"))?;
+    Ok(())
+}
+
 /// Ejecuta una operacion con la conexion SQLite del puente.
 fn with_db<T>(operation: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
     let path = DB_PATH.get().ok_or("Ruta de SQLite no inicializada")?;

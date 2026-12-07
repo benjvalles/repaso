@@ -53,8 +53,20 @@
     {/if}
 
     <div class="wizard-steps">
-      <div class="wizard-step" class:done={permissions.accessibility}>
+      <div class="wizard-step" class:done={permissions.restricted}>
         <span class="step-number">1</span>
+        <div class="step-info">
+          <strong>Ajustes restringidos <span class="optional">(Android 13+)</span></strong>
+          <span>Solo si Android no te deja activar la accesibilidad. En la info de la app: menu de tres puntos > Permitir ajustes restringidos.</span>
+        </div>
+        <span class="step-status" class:ok={permissions.restricted} class:pending={!permissions.restricted}>
+          {permissions.restricted ? "Concedido" : "Revisar"}
+        </span>
+        <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("restricted")}>Abrir</button>
+      </div>
+
+      <div class="wizard-step" class:done={permissions.accessibility}>
+        <span class="step-number">2</span>
         <div class="step-info">
           <strong>Accesibilidad</strong>
           <span>Mide el uso de las apps y muestra el bloqueo. Busca "Control parental de Mates" en la lista.</span>
@@ -66,7 +78,7 @@
       </div>
 
       <div class="wizard-step" class:done={permissions.overlay}>
-        <span class="step-number">2</span>
+        <span class="step-number">3</span>
         <div class="step-info">
           <strong>Dibujar sobre otras apps</strong>
           <span>Permite mostrar la pantalla de bloqueo sobre otras apps.</span>
@@ -78,7 +90,7 @@
       </div>
 
       <div class="wizard-step" class:done={permissions.usage}>
-        <span class="step-number">3</span>
+        <span class="step-number">4</span>
         <div class="step-info">
           <strong>Acceso de uso <span class="optional">(recomendado)</span></strong>
           <span>Ayuda a detectar la app en primer plano si Android no lo indica. Busca Mates en la lista.</span>
@@ -87,18 +99,6 @@
           {permissions.usage ? "Concedido" : "Opcional"}
         </span>
         <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("usage")}>Abrir</button>
-      </div>
-
-      <div class="wizard-step" class:done={permissions.restricted}>
-        <span class="step-number">4</span>
-        <div class="step-info">
-          <strong>Ajustes restringidos <span class="optional">(Android 13+)</span></strong>
-          <span>Solo si Android no te deja activar la accesibilidad. En la info de la app: menu de tres puntos > Permitir ajustes restringidos.</span>
-        </div>
-        <span class="step-status" class:ok={permissions.restricted} class:pending={!permissions.restricted}>
-          {permissions.restricted ? "Concedido" : "Revisar"}
-        </span>
-        <button class="secondary small" type="button" onclick={() => appState.openParentalSettings("restricted")}>Abrir</button>
       </div>
     </div>
 

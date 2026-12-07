@@ -44,6 +44,38 @@ public final class ParentalBridge {
 
     public static native void nativeSetImePackage(String packageName);
 
+    private static ParentalBlockService service;
+
+    /**
+     * Registra el servicio de accesibilidad activo.
+     *
+     * @param current servicio que se acaba de conectar.
+     */
+    public static void setService(ParentalBlockService current) {
+        service = current;
+    }
+
+    /**
+     * Limpia la referencia al servicio cuando se destruye.
+     *
+     * @param current servicio que se esta destruyendo.
+     */
+    public static void clearService(ParentalBlockService current) {
+        if (service == current) {
+            service = null;
+        }
+    }
+
+    /**
+     * Pide al servicio activo que retire el overlay de inmediato.
+     */
+    public static void hideOverlayNow() {
+        ParentalBlockService current = service;
+        if (current != null) {
+            current.hideOverlayNow();
+        }
+    }
+
     /**
      * Inicializa el contexto y la ruta de SQLite compartida con la app.
      *

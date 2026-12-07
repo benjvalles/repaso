@@ -32,6 +32,7 @@ class ParentalBlockService : AccessibilityService() {
     private var lastTick = 0L
     private var homePackage: String? = null
     private var imePackage: String? = null
+    private var imeVisible = false
     private var ownEventGraceUntil = 0L
     private var suppressOverlay = false
     private val handler = Handler(Looper.getMainLooper())
@@ -52,6 +53,7 @@ class ParentalBlockService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         ParentalBridge.init(this)
+        ParentalBridge.setService(this)
         homePackage = ParentalBridge.getHomePackage()
         ParentalBridge.getDialerPackage()?.let { ParentalBridge.nativeSetDialerPackage(it) }
         imePackage = ParentalBridge.getImePackage()
@@ -63,6 +65,7 @@ class ParentalBlockService : AccessibilityService() {
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
         hideOverlay()
+        ParentalBridge.clearService(this)
         super.onDestroy()
     }
 
@@ -76,7 +79,18 @@ class ParentalBlockService : AccessibilityService() {
             return
         }
         val packageName = event.packageName?.toString() ?: foregroundPackage() ?: return
-        if (packageName == imePackage) return
+        if (packageName == imePackage) {
+            if (!imeVisible) {
+                flushUsage()
+                imeVisible = true
+                lastTick = System.currentTimeMillis()
+                evaluate()
+            }
+            return
+        }
+        val wasImeVisible = imeVisible
+        imeVisible = false
+        if (wasImeVisible) lastTick = System.currentTimeMillis()
         if (packageName == OWN_PACKAGE && System.currentTimeMillis() < ownEventGraceUntil) return
         switchTo(packageName)
     }
@@ -125,6 +139,7 @@ class ParentalBlockService : AccessibilityService() {
      * Suma a Rust el tiempo transcurrido si la app en primer plano consume tiempo.
      */
     private fun flushUsage() {
+        if (imeVisible) return
         val packageName = currentPackage ?: return
         val now = System.currentTimeMillis()
         if (lastTick == 0L) {
@@ -208,6 +223,13 @@ class ParentalBlockService : AccessibilityService() {
             windowManager.removeView(view)
         } catch (_: IllegalArgumentException) {
         }
+    }
+
+    /**
+     * Quita el overlay inmediatamente cuando Rust reinicia el tiempo o concede un bonus.
+     */
+    fun hideOverlayNow() {
+        handler.post { hideOverlay() }
     }
 
     /**

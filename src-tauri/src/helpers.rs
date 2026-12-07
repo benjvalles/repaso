@@ -458,15 +458,30 @@ pub fn grant_parental_bonus_if_earned(
     if total_questions != 10 || correct_count <= 5 || !load_parental_config(db)?.enabled {
         return Ok(None);
     }
+    let already_granted: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM parental_bonus_log WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| format!("No se pudo comprobar el bonus parental: {err}"))?;
+    if already_granted > 0 {
+        return Ok(None);
+    }
     ensure_parental_today(db)?;
     let status = load_parental_status(db)?;
     let minutes = if status.blocked { 60 } else { 30 };
     let bonus = status.bonus_seconds + minutes * 60;
-    set_setting(db, PARENTAL_BONUS_KEY, &bonus.to_string())?;
-    db.execute(
+    let tx = db
+        .unchecked_transaction()
+        .map_err(|err| format!("No se pudo iniciar la transaccion parental: {err}"))?;
+    set_setting(&tx, PARENTAL_BONUS_KEY, &bonus.to_string())?;
+    tx.execute(
         "INSERT INTO parental_bonus_log (id, session_id, minutes, date, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![Uuid::new_v4().to_string(), session_id, minutes, status.date, Utc::now().to_rfc3339()],
     ).map_err(|err| format!("No se pudo registrar el bonus parental: {err}"))?;
+    tx.commit()
+        .map_err(|err| format!("No se pudo confirmar la transaccion parental: {err}"))?;
     Ok(Some(minutes))
 }
 
@@ -1357,5 +1372,18 @@ mod parental_tests {
         let status = load_parental_status(&db).unwrap();
         assert_eq!(status.bonus_seconds, 0);
         assert!(status.blocked);
+    }
+
+    #[test]
+    fn no_concede_bonus_dos_veces_para_la_misma_sesion() {
+        let db = parental_db(0);
+
+        let first = grant_parental_bonus_if_earned(&db, "sesion-4", 6, 10).unwrap();
+        let second = grant_parental_bonus_if_earned(&db, "sesion-4", 6, 10).unwrap();
+
+        assert_eq!(first, Some(30));
+        assert_eq!(second, None);
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.bonus_seconds, 1800);
     }
 }

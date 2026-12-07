@@ -547,6 +547,12 @@ class AppState {
     await this.run(async () => {
       this.parentalStatus = await invoke<ParentalStatus>("reset_parental_time")
       this.notice = "Tiempo parental reiniciado"
+      if (this.cloudStatus.connected && this.cloudStatus.email_verified) {
+        const result = await invoke<SyncResult>("sync_all_data")
+        if (result.errors.length > 0) {
+          this.notice += ` Errores: ${result.errors.join(", ")}`
+        }
+      }
     })
   }
 
