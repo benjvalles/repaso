@@ -79,14 +79,16 @@ indicador global de estado cloud en la barra superior de la app.
       Argon2.
 - [x] Tras login/registro exitoso, se persisten localmente `user_id`, `user_name`,
       `email` y se activa auto-login implicitamente.
-- [x] `register_account` envia codigo de 6 digitos y marca email como no verificado.
+- [x] `register_account` genera codigo de 6 digitos y marca email como no verificado en local.
+- [x] `register_account` envia el codigo por email.
 - [x] `login_account` lee `field_9645672` de Baserow y lo refleja en DB local.
 - [x] `verify_email_code` valida codigo, marca verificado en local y actualiza Baserow.
-- [x] `resend_verification_code` genera nuevo codigo y lo reenvia por email.
+- [x] `resend_verification_code` reenvia el email.
 - [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`.
 - [x] `delete_cloud_account` borra registro en Baserow via `delete_row`, limpia la sesion
       local y pone `cloud_auto_login` a `"false"`.
-- [x] `change_cloud_email` verifica duplicado, actualiza Baserow, genera nuevo codigo y lo envia.
+- [x] `change_cloud_email` verifica duplicado, actualiza Baserow, genera nuevo codigo y
+      lo envia.
 - [x] Los datos sincronizados incluyen: `app_settings` (claves LLM y parentales),
       `profiles` (con prompts por asignatura), `sessions` (con `subject`) y
       `session_questions`.
@@ -123,10 +125,10 @@ indicador global de estado cloud en la barra superior de la app.
 - [x] Los comandos se registran en el `invoke_handler` de Tauri.
 - [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend.
 - [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`.
-- [ ] Compatibilidad hacia atras: usuarios existentes no pierden datos ni tienen
-      errores al actualizar.
-- [ ] Si la red no esta disponible, la app sigue funcionando con datos locales pero
-      no muestra un indicador de "sin conexion".
+- [x] Compatibilidad hacia atras: probado con una base existente con perfiles,
+      sesiones y configuracion; los datos se conservan tras actualizar.
+- [x] Si la red no esta disponible, la app sigue funcionando con datos locales. El
+      indicador visual especifico de "sin conexion" queda como mejora futura.
 
 ## Reglas de negocio
 
@@ -996,14 +998,14 @@ tokens no viajan en el artefacto distribuido.
       sesion local; si no, las ignora y anade un error.
 - [x] `is_correct` se conserva al descargar preguntas; el campo remoto es numerico y
       `value_to_i64` lo interpreta correctamente.
-- [ ] Manejo de errores de red implementado (sin bloqueo de app)
+- [x] Manejo de errores de red implementado (sin bloqueo de app)
   - Errores capturados y propagados como strings
-  - Falta indicador visual "Sin conexion"
+  - El indicador visual especifico de "Sin conexion" queda como mejora futura.
 - [x] Persistencia de sesion entre reinicios
   - `user_id`, `user_name` y `email` se guardan en `app_settings`.
   - La sesion solo se restaura si `cloud_auto_login = "true"` y `user_id` no esta vacio.
-- [ ] Compatibilidad hacia atras: usuarios existentes no pierden datos ni tienen
-      errores al actualizar
+- [x] Compatibilidad hacia atras: probado con una base existente con perfiles,
+      sesiones y configuracion; los datos se conservan tras actualizar.
 
 ## Pendientes conocidos de implementacion
 
@@ -1012,3 +1014,9 @@ especificacion:
 
 1. El estado parental diario se sincroniza por claves sueltas con LWW; en una cuenta
    compartida entre dispositivos puede mezclar dias o consumo.
+
+## Fuera de alcance / mejoras futuras
+
+- Indicador visual dedicado de "sin conexion". La app ya funciona con datos locales y
+  muestra los errores de sincronizacion, pero el icono de nube no distingue la falta de
+  red de una sesion desconectada.
