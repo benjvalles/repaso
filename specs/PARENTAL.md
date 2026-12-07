@@ -214,7 +214,7 @@ CREATE TABLE IF NOT EXISTS parental_bonus_log (
 - Solo local. No se sincroniza.
 - Se escribe al conceder un bonus.
 - No tiene UI de consulta.
-- No se borra en `reset_local_data`.
+- Se borra al ejecutar `reset_local_data`.
 
 ### Tipos
 
@@ -403,7 +403,8 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - Tarjeta de estado con restante, consumido, bonus, limite y texto de estado.
 
 El intervalo de 2 segundos solo recarga permisos, no el estado de tiempo. El estado se
-recarga al montar, al guardar y al reiniciar.
+recarga al montar, al guardar, al reiniciar y al recuperar el foco o la visibilidad de la
+pagina.
 
 ### Zona infantil
 
@@ -442,10 +443,9 @@ No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
    accesibilidad.
 2. No hay una vista o rol de padre dedicado en otro dispositivo; solo se sincronizan las
    claves.
-3. La tarjeta de estado del panel adulto no se refresca con el intervalo de 2 segundos.
-4. Los comandos de configuracion y estado existen tambien en escritorio.
-5. El estado diario se sincroniza por claves sueltas con LWW.
-6. `ParentalConfig.updated_at` solo refleja las claves de configuracion, no el estado.
+3. Los comandos de configuracion y estado existen tambien en escritorio.
+4. El estado diario se sincroniza por claves sueltas con LWW.
+5. `ParentalConfig.updated_at` solo refleja las claves de configuracion, no el estado.
 
 ## Dependencias
 
@@ -464,6 +464,7 @@ No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
 - [x] Pestana visible solo en Android.
 - [x] Toggle, limite, presets y campo personalizado.
 - [x] Estado de tiempo y bloqueo.
+- [x] La tarjeta de estado se actualiza al volver a la app.
 - [x] Asistente de permisos.
 - [x] Boton de reinicio.
 - [x] Servicio de accesibilidad y overlay.

@@ -73,9 +73,8 @@ indicador global de estado cloud en la barra superior de la app.
       (nombre + email + password + confirmar + consentimiento).
 - [x] El registro valida que la contraseña tenga al menos 8 caracteres (frontend y
       backend).
-- [ ] El registro envia los datos a la tabla `accounts` de Baserow. El `id` es el
-      row_id autoincremental que asigna Baserow (usado como `user_id`). Pendiente: el
-      proxy rechaza el `POST` de creacion sin `X-User-Id` y devuelve 401.
+- [x] El registro envia los datos a la tabla `accounts` de Baserow. El `id` es el
+      row_id autoincremental que asigna Baserow (usado como `user_id`).
 - [x] El login verifica email y contraseña contra la tabla `accounts` de Baserow usando
       Argon2.
 - [x] Tras login/registro exitoso, se persisten localmente `user_id`, `user_name`,
@@ -90,11 +89,8 @@ indicador global de estado cloud en la barra superior de la app.
 - [x] Los datos sincronizados incluyen: `app_settings` (claves LLM y parentales),
       `profiles` (con prompts por asignatura), `sessions` (con `subject`) y
       `session_questions`.
-- [ ] La sincronizacion respeta "last modified wins" comparando `updated_at` en todas
-      las tablas. Pendiente: las escrituras locales de sesiones y preguntas
-      (`start_session`, `generate_question`, `submit_answer`, `end_session` y
-      `generate_question_for_session`) no actualizan `updated_at`, por lo que el LWW
-      de progreso no es fiable.
+- [x] La sincronizacion respeta "last modified wins" comparando `updated_at` en todas
+      las tablas. Las escrituras locales de sesiones y preguntas actualizan `updated_at`.
 - [x] El usuario puede cerrar sesion desde la pestaña "Nube" cuando el email esta
       verificado. Si no lo esta, la UI no muestra el boton (limitacion actual).
 - [x] Existe un interruptor "Auto-login" en la pestaña Nube, visible con sesion activa
@@ -122,10 +118,8 @@ indicador global de estado cloud en la barra superior de la app.
 - [x] El backend tiene un comando `delete_scheduled_email` que llama a `DELETE /smtp/email/{identifier}`.
 - [x] Todos los comandos Tauri devuelven `Result<..., String>` y manejan respuestas
       HTTP no exitosas (400, 401, 402, 404, 429).
-- [ ] Los comandos de email autentican correctamente contra el proxy. Pendiente:
-      `EmailClient` no envia `X-Proxy-Key`, por lo que el proxy responde 401.
-- [ ] Existe timeout configurado en las llamadas a Brevo. Pendiente: `EmailClient` usa
-      `Client::new()` sin timeout explicito.
+- [x] Los comandos de email autentican correctamente contra el proxy.
+- [x] Existe timeout configurado en las llamadas a Brevo (30 segundos).
 - [x] Los comandos se registran en el `invoke_handler` de Tauri.
 - [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend.
 - [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`.
@@ -149,10 +143,10 @@ indicador global de estado cloud en la barra superior de la app.
 6. **Sesion**: el `user_id` (row_id numerico de Baserow) se guarda en `app_settings`
    con clave `cloud_session_user_id`. No se genera ningun token UUID.
 7. **Cuenta Baserow del desarrollador**: las credenciales de Baserow (Database Token)
-   deben vivir exclusivamente en el Cloudflare Worker proxy como secrets. La app no las
-   lee, pero el `.env` se copia al bundle (ver pendiente 11).
-8. **API Key Brevo**: debe vivir exclusivamente en el Cloudflare Worker proxy como
-   secret. La app no la lee, pero el `.env` se copia al bundle (ver pendiente 11).
+   viven exclusivamente en el Cloudflare Worker proxy como secrets. La app no las lee
+   ni las incluye en el bundle.
+8. **API Key Brevo**: vive exclusivamente en el Cloudflare Worker proxy como secret.
+   La app no la lee ni la incluye en el bundle.
 9. **Endpoint base Brevo**: `https://api.brevo.com/v3` (configurado en el proxy).
    La app usa `PROXY_BREVO_URL` que apunta al proxy, no directamente a Brevo.
 10. **Autenticacion Brevo**: header `api-key: <valor>` inyectado por el proxy.
@@ -181,9 +175,8 @@ indicador global de estado cloud en la barra superior de la app.
 20. **Acciones de cuenta en la UI**: el auto-login y el cierre de sesion solo se
     muestran con email verificado; cambiar email y eliminar cuenta solo se muestran
     sin verificar. Es una limitacion actual de `CloudTab.svelte`.
-21. **Secretos en el bundle**: `build.rs` copia `.env` a `src-tauri/.env` y
-    `tauri.conf.json` lo declara como recurso. Si el `.env` contiene tokens, viajan
-    dentro del artefacto aunque Rust no los lea. Pendiente de excluirlo del bundle.
+21. **Secretos en el bundle**: `build.rs` lee `../.env` solo en compile time y
+    `tauri.conf.json` no lo declara como recurso. Los tokens no viajan en el artefacto.
 22. **Reintentos**: `BaserowClient` reintenta hasta 3 veces con 500 ms de espera.
 23. **Autenticacion del proxy**: la capa 2 (`X-User-Id`) solo se aplica a Baserow;
     Brevo solo valida `X-Proxy-Key`.
@@ -220,14 +213,10 @@ indicador global de estado cloud en la barra superior de la app.
     con un campo para introducir el codigo de 6 digitos.
 17. La sincronizacion de datos queda bloqueada hasta verificar el email.
 
-**Pendiente de proxy**: el `POST` de creacion en `accounts` se hace antes de que el
-cliente tenga `X-User-Id`. El proxy solo exime las lecturas `GET/HEAD` de la tabla de
-cuentas, por lo que el registro devuelve 401 con el proxy actual. Hay que permitir el
-`POST` de creacion de cuentas o crear una ruta especifica de registro.
+**Proxy**: el `POST` de creacion en la raiz de `accounts` se permite sin `X-User-Id`,
+pero sigue exigiendo `X-Proxy-Key`.
 
-**Pendiente de email**: `EmailClient` no envia `X-Proxy-Key`, asi que el codigo de
-verificacion no llega al usuario hasta corregir ese header. El registro continua porque
-el envio es best-effort.
+**Email**: `EmailClient` envia `X-Proxy-Key` y configura un timeout de 30 segundos.
 
 ### 6.2 Verificacion de email
 
@@ -351,10 +340,9 @@ la cuenta remota sigue sin verificar. Pendiente de invertir el orden o anadir ro
     - Las sesiones sin perfil local y las preguntas sin sesion local se ignoran y se
       anaden a `SyncResult.errors`; no se insertan huerfanas para no violar las
       foreign keys.
-    - Las sesiones incluyen `subject`. El field remoto esta pendiente: el codigo usa
-      `field_PENDIENTE_SESSION_SUBJECT` como placeholder.
-    - Pendiente: las escrituras locales de sesiones y preguntas no actualizan
-      `updated_at`, por lo que el LWW de progreso puede no detectar cambios.
+    - Las sesiones incluyen `subject`, guardado en `field_12885550`.
+    - Las escrituras locales de sesiones y preguntas actualizan `updated_at` para que
+      el LWW detecte los cambios de progreso.
   7. Se registra un resumen de lo sincronizado (contadores por tipo).
   8. Tras la sincronizacion, el backend recarga la configuracion LLM
      (`reload_llm_config`) y el frontend refresca el estado completo (`refreshStatus`)
@@ -381,9 +369,7 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
 | 4 | `get_email_status` | GET | `/smtp/emailStatus/{identifier}` |
 | 5 | `delete_scheduled_email` | DELETE | `/smtp/email/{identifier}` |
 
-**Pendiente de autenticacion**: `EmailClient` no envia `X-Proxy-Key` y el proxy lo exige
-para todas las rutas. Los 5 comandos devuelven 401 hasta corregir el cliente. Tampoco
-hay timeout explicito en `EmailClient`.
+`EmailClient` envia `X-Proxy-Key` en las 5 operaciones y usa un timeout de 30 segundos.
 
 #### POST /smtp/email — Enviar email transaccional
 
@@ -489,8 +475,7 @@ hay timeout explicito en `EmailClient`.
 7. Marca `CLOUD_EMAIL_VERIFIED_KEY = "false"` en DB local.
 8. Actualiza la sesion en memoria con el nuevo email.
 9. Envia el codigo por email via Brevo (best-effort; si falla se loguea el error
-   pero el cambio de email ya se completo). El envio falla actualmente porque
-   `EmailClient` no envia `X-Proxy-Key`.
+   pero el cambio de email ya se completo).
 
 **UI**: despues de verificar el email, la pestaña Nube no muestra la accion de cambiar
 email; solo esta disponible en la rama de validacion pendiente.
@@ -508,17 +493,16 @@ email; solo esta disponible en la rama de validacion pendiente.
   el mensaje final incluye "(tras 3 intentos)".
 - **Sincronizacion parcial**: si un lote falla, se informa al usuario sin bloquear
   la app (los errores se acumulan en `SyncResult.errors`).
-- **Autenticacion del proxy**: si falta `X-Proxy-Key`, el proxy devuelve 401. En email
-  se traduce como "La API key de Brevo no es valida"; en Baserow se propaga el error.
+- **Autenticacion del proxy**: si falta o es invalido `X-Proxy-Key`, el proxy devuelve
+  401. En email se muestra "No autorizado contra el proxy: X-Proxy-Key invalido".
 - **Red no disponible (Brevo)**: "Error de conexion con Brevo: {e}".
 - **400 Bad Request (Brevo)**: parametros invalidos. Se devuelve el mensaje de error.
 - **401 Unauthorized (Brevo)**: "La API key de Brevo no es valida".
 - **402 Not enough credit (Brevo)**: "No hay creditos suficientes en Brevo".
 - **404 Not found (Brevo)**: el UUID o identifier no existe.
 - **429 Too Many Requests (Brevo)**: "Demasiadas requests a Brevo. Intenta mas tarde".
-- **500/502/503 (Brevo)**: mensaje generico "Error en Brevo (HTTP {status})..."; no hay
-  caso especifico.
-- **Timeout (Brevo)**: no hay timeout explicito en `EmailClient`.
+- **500/502/503 (Brevo)**: "El servidor de email no esta disponible".
+- **Timeout (Brevo)**: 30 segundos; "La request a Brevo excedio el tiempo de espera".
 - **Scheduled email cancelado**: si el email ya fue enviado, DELETE devuelve 404.
 - **Sin red al arrancar (auto-login)**: la sesion se restaura localmente. La sync
   awaited falla y, al no tener `try/catch`, interrumpe `onMount`.
@@ -540,19 +524,17 @@ email; solo esta disponible en la rama de validacion pendiente.
 | # | Tabla (ID) | ID Baserow | Campos |
 |---|------------|------------|--------|
 | 1 | `accounts` | 1071739 | `id` (autonumerico), `field_9480686` (email, texto), `field_9480701` (name, texto), `field_9480702` (password_hash, texto, Argon2), `field_9480703` (created_at, texto, RFC 3339), `field_9645672` (email_verified, boolean, false por defecto) |
-| 2 | `user_config` | 1071740 | `id` (autonumerico), `field_9480689` (user_id, numero), `field_9480705` (key, texto), `field_9480706` (value, texto), `field_9480707` (updated_at, texto) |
-| 3 | `user_profiles` | 1071741 | `id` (autonumerico), `field_9480692` (profile_id, texto), `field_9480708` (user_id, numero), `field_9480709` (display_name, texto), `field_9480710` (school_year, numero), `field_9480711` (age, numero), `field_9480712` (level_mode, texto), `field_9480713` (current_level, numero), `field_9480714` (manual_prompt, texto_largo), `field_12324504` (profile_prompts, JSON por asignatura), `field_9480715` (created_at, texto), `field_9480716` (updated_at, texto), `field_9679183` (deleted_at, texto, null si activo) |
-| 4 | `user_sessions` | 1071742 | `id` (autonumerico), `field_9480695` (session_id, texto), `field_9480717` (user_id, numero), `field_9480718` (profile_id, texto), `field_9480719` (status, texto), `subject` (texto; field ID pendiente, el codigo usa `field_PENDIENTE_SESSION_SUBJECT`), `field_9480720` (total_questions, numero), `field_9480721` (questions_answered, numero), `field_9480722` (correct_count, numero), `field_9480723` (current_question_index, numero), `field_9480724` (started_at, texto), `field_9480725` (ended_at, texto), `field_9679263` (updated_at, texto), `field_9679269` (deleted_at, texto, null si activo) |
-| 5 | `user_session_questions` | 1071743 | `id` (autonumerico), `field_9480698` (question_id, texto), `field_9480726` (user_id, numero), `field_9480727` (session_id, texto), `field_9480728` (question_text, texto), `field_9480729` (correct_answer, texto), `field_9480730` (student_answer, texto), `field_9480731` (concept, texto), `field_9480732` (difficulty, texto), `field_9480733` (is_correct, boolean), `field_9480734` (explanation, texto), `field_9480735` (question_number, numero), `field_9480736` (time_spent_secs, numero), `field_9480737` (created_at, texto), `field_9480738` (answered_at, texto), `field_9679275` (updated_at, texto), `field_9679279` (deleted_at, texto, null si activo) |
+| 2 | `user_config` | 1071740 | `id` (autonumerico), `field_9480689` (user_id, texto), `field_9480705` (key, texto), `field_9480706` (value, texto), `field_9480707` (updated_at, texto) |
+| 3 | `user_profiles` | 1071741 | `id` (autonumerico), `field_9480692` (profile_id, texto), `field_9480708` (user_id, texto), `field_9480709` (display_name, texto), `field_9480710` (school_year, numero), `field_9480711` (age, numero), `field_9480712` (level_mode, texto), `field_9480713` (current_level, numero), `field_9480714` (manual_prompt, texto_largo), `field_12324504` (profile_prompts, JSON por asignatura), `field_9480715` (created_at, texto), `field_9480716` (updated_at, texto), `field_9679183` (deleted_at, texto, null si activo) |
+| 4 | `user_sessions` | 1071742 | `id` (autonumerico), `field_9480695` (session_id, texto), `field_9480717` (user_id, texto), `field_9480718` (profile_id, texto), `field_9480719` (status, texto), `field_12885550` (subject, texto), `field_9480720` (total_questions, numero), `field_9480721` (questions_answered, numero), `field_9480722` (correct_count, numero), `field_9480723` (current_question_index, numero), `field_9480724` (started_at, texto), `field_9480725` (ended_at, texto), `field_9679263` (updated_at, texto), `field_9679269` (deleted_at, texto, null si activo) |
+| 5 | `user_session_questions` | 1071743 | `id` (autonumerico), `field_9480698` (question_id, texto), `field_9480726` (user_id, texto), `field_9480727` (session_id, texto), `field_9480728` (question_text, texto), `field_9480729` (correct_answer, texto), `field_9480730` (student_answer, texto), `field_9480731` (concept, texto), `field_9480732` (difficulty, texto), `field_9480733` (is_correct, numero), `field_9480734` (explanation, texto), `field_9480735` (question_number, numero), `field_9480736` (time_spent_secs, numero), `field_9480737` (created_at, texto), `field_9480738` (answered_at, texto), `field_9679275` (updated_at, texto), `field_9679279` (deleted_at, texto, null si activo) |
 
 **Notas de campos**:
-- Los prompts por asignatura se guardan en `field_12324504` como JSON; si ese field no
-  existe en Baserow, la subida de perfiles falla.
-- `subject` aun no tiene field ID real. Hasta crearlo, la sincronizacion de sesiones
-  envia un placeholder y no puede considerarse completa.
+- Los prompts por asignatura se guardan en `field_12324504` como JSON.
+- `subject` se guarda en `field_12885550` de `user_sessions`.
 - `needs_reformulation` y `reformulated_text` existen en SQLite pero no se sincronizan.
-- `is_correct` se envia como entero y la descarga usa `value_to_i64`, que no interpreta
-  booleanos JSON. Pendiente de corregir el parseo.
+- `is_correct` es un campo numerico; se envia como entero y se lee con `value_to_i64`.
+- Los campos `user_id` son texto en Baserow, aunque el `user_id` local sea numerico.
 
 ### 8.2 Backend (Rust)
 
@@ -579,13 +561,12 @@ Todas las URLs y secretos se inyectan en compile time desde `.env` via `build.rs
 - `build.rs` lee `.env` y exporta las variables como `cargo:rustc-env`.
 - `baserow.rs` usa `const PROXY_BASEROW: &str = env!("PROXY_BASEROW_URL")`.
 - `email.rs` usa `const PROXY_BREVO: &str = env!("PROXY_BREVO_URL")`.
-- `baserow.rs` usa `const SHARED_SECRET: &str = env!("SHARED_SECRETS")`, pero no
-  selecciona el primer valor de la lista. Si `SHARED_SECRETS` contiene comas, el header
-  no coincide con ningun secreto y el proxy devuelve 401. Pendiente de dividir la lista.
-- `BASEROW_API_TOKEN` y `BREVO_API_KEY` no se leen desde Rust, pero `build.rs` copia
-  `.env` a `src-tauri/.env` y `tauri.conf.json` lo declara como recurso del bundle. Si
-  el `.env` contiene tokens, quedan dentro del artefacto. Pendiente de excluirlo.
-- `EmailClient` no envia `X-Proxy-Key`; los comandos de email fallan con 401.
+- `cloud/mod.rs` expone `shared_secret()`, que usa el primer valor de `SHARED_SECRETS`
+  recortado. `baserow.rs` y `email.rs` usan ese helper.
+- `BASEROW_API_TOKEN` y `BREVO_API_KEY` no se leen desde Rust. `build.rs` lee
+  directamente `../.env` en compile time y `.env` ya no se copia ni se declara como
+  recurso del bundle.
+- `EmailClient` envia `X-Proxy-Key` y usa timeout de 30 segundos.
 
 #### Autenticacion del proxy (3 capas)
 
@@ -598,12 +579,11 @@ Capa 3: Token         -> inyectado por el Worker (BASEROW_API_TOKEN / BREVO_API_
 - `BaserowClient` envia `X-Proxy-Key` (shared secret) y `X-User-Id` (sesion activa) en
   cada peticion a Baserow.
 - `find_account_by_email` no envia `X-User-Id` (se usa en login/registro antes de tener sesion).
-- El proxy permite lecturas (GET/HEAD) de la tabla de cuentas sin `X-User-Id`, pero no
-  permite el `POST` de creacion. El registro actual falla con 401 en `create_row`.
-  Pendiente de permitir ese POST o crear una ruta de registro.
+- El proxy permite lecturas (GET/HEAD) de la tabla de cuentas y `POST` en la raiz de
+  `accounts` sin `X-User-Id`; el `POST` sigue exigiendo `X-Proxy-Key`.
 - La capa 2 solo se aplica a `baserow`; las rutas `/brevo/*` solo validan la capa 1.
-- `SHARED_SECRETS` acepta una lista separada por comas en el proxy, pero la app envia
-  el valor completo. Pendiente de dividir la lista en `baserow.rs` y `email.rs`.
+- `SHARED_SECRETS` acepta una lista separada por comas en el proxy; la app envia solo
+  el primer valor.
 
 #### AppState
 
@@ -761,15 +741,17 @@ Funcion `format_error(operation, status, body)` en `email.rs`:
 | Codigo | Mensaje |
 |--------|---------|
 | 400 | "Solicitud invalida a Brevo ({operation}): {body}" |
+| 401 con "proxy key" | "No autorizado contra el proxy: X-Proxy-Key invalido" |
 | 401 | "La API key de Brevo no es valida" |
 | 402 | "No hay creditos suficientes en Brevo para enviar el email" |
 | 404 | "Recurso no encontrado en Brevo ({operation}): {body}" |
 | 429 | "Demasiadas requests a Brevo. Intenta mas tarde" |
-| 500/502/503 | "Error en Brevo (HTTP {status}) en {operation}: {body}" (mensaje generico) |
+| 500/502/503 | "El servidor de email no esta disponible" |
 | otros | "Error en Brevo (HTTP {status}) en {operation}: {body}" |
 
-`EmailClient` no configura timeout explicito. Los errores de red se devuelven como
-"Error de conexion con Brevo: {e}".
+`EmailClient` configura timeout de 30 segundos. Los errores de red se devuelven como
+"Error de conexion con Brevo: {e}" y los timeouts como "La request a Brevo excedio el
+tiempo de espera".
 
 ### 8.8 Frontend
 
@@ -925,9 +907,8 @@ falla la red.
 | `BASEROW_API_TOKEN` | Token de Baserow (para `wrangler secret put`; no lo lee Rust) | `Token ...` |
 | `BREVO_API_KEY` | API key de Brevo (para `wrangler secret put`; no lo lee Rust) | `xkeysib-...` |
 
-Importante: `build.rs` copia `.env` a `src-tauri/.env` y Tauri lo declara como recurso.
-Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de excluir
-`.env` del bundle.
+`build.rs` lee `../.env` solo en compile time y Tauri no lo declara como recurso. Los
+tokens no viajan en el artefacto distribuido.
 
 ## Definicion de Done
 
@@ -940,8 +921,7 @@ Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de
 - [x] Existe `src-tauri/src/cloud/` con baserow.rs, commands.rs, sync.rs, mod.rs
 - [x] Existe `src-tauri/src/email.rs` con el cliente HTTP y todas las funciones
 - [x] `BREVO_API_KEY` y `BASEROW_API_TOKEN` no se leen desde Rust; viven en el proxy.
-- [ ] Los secretos no viajan en el bundle. Pendiente: `.env` se copia a `src-tauri` y
-      se declara como recurso de Tauri.
+- [x] Los secretos no viajan en el bundle; `.env` no se copia ni se declara como recurso.
 - [x] Comando `send_transac_email` implementado y registrado en Tauri
 - [x] Comando `list_transac_emails` implementado y registrado en Tauri
 - [x] Comando `get_email_content` implementado y registrado en Tauri
@@ -949,24 +929,23 @@ Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de
 - [x] Comando `delete_scheduled_email` implementado y registrado en Tauri
 - [x] Todos los comandos devuelven `Result<..., String>` con mensajes en espanol
 - [x] Manejo de errores HTTP 400/401/402/404/429 en Baserow y Brevo.
-- [ ] Timeout explicito en Brevo. Pendiente: `EmailClient` no lo configura.
-- [ ] Mapeo especifico de 500/502/503 en Brevo. Pendiente: usan el mensaje generico.
+- [x] Timeout explicito en Brevo (30 segundos).
+- [x] Mapeo especifico de 500/502/503 en Brevo.
 - [x] `pnpm check` no reporta errores
 - [x] `cargo build` compila sin errores ni warnings
 - [x] `register_account` genera codigo y marca email como no verificado en local.
-- [ ] `register_account` envia el codigo por email. Pendiente: `EmailClient` no envia
-      `X-Proxy-Key` y el proxy devuelve 401.
+- [x] `register_account` envia el codigo por email.
 - [x] `login_account` lee `field_9645672` de Baserow y lo refleja en DB local.
 - [x] `verify_email_code` valida el codigo y actualiza Baserow.
 - [ ] `verify_email_code` mantiene local y remoto consistentes si Baserow falla.
       Pendiente: marca local antes del PATCH y no hace rollback.
-- [ ] `resend_verification_code` reenvia el email. Pendiente: mismo 401 del proxy.
+- [x] `resend_verification_code` reenvia el email.
 - [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend.
 - [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`.
 - [x] `verify_email_code` y `resend_verification_code` registrados en `invoke_handler`.
 - [x] `delete_cloud_account` borra registro en Baserow via `delete_row` y limpia sesion local.
 - [x] `change_cloud_email` verifica duplicado, actualiza Baserow y genera nuevo codigo.
-- [ ] `change_cloud_email` envia el codigo. Pendiente: mismo 401 del proxy.
+- [x] `change_cloud_email` envia el codigo.
 - [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`.
 - [x] Indicador visual en CloudTab: punto rojo + "Validacion pendiente" si email no verificado
 - [x] Interruptor "Auto-login" en la pestaña Nube cuando hay sesion activa
@@ -981,8 +960,7 @@ Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de
 - [x] Al arrancar con auto-login se muestra notice; si el email no esta verificado,
       el texto pide verificarlo.
 - [ ] Sincronizacion bidireccional probada contra Baserow real despues de multiasignatura
-      y parental. Pendiente: `subject` usa un field placeholder y las escrituras locales
-      de sesiones/preguntas no actualizan `updated_at`.
+      y parental. Pendiente: prueba manual de extremo a extremo.
   - config: LWW bidireccional de 4 claves LLM y 5 parentales.
   - profiles: LWW, prompts por asignatura y soft-delete propagado.
   - sessions: condicionada a que exista el perfil local.
@@ -991,8 +969,7 @@ Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de
       `parental_state_date`, `parental_state_used_seconds`,
       `parental_state_bonus_seconds`) se sincronizan via `user_config`.
 - [x] Los prompts por asignatura se sincronizan en `field_12324504`.
-- [ ] El `subject` de las sesiones usa un field ID real en Baserow. Pendiente: el
-      codigo usa `field_PENDIENTE_SESSION_SUBJECT`.
+- [x] El `subject` de las sesiones usa `field_12885550` en Baserow.
 - [x] Recuperacion de perfiles eliminados visibles en zona adulta con boton "Recuperar"
 - [x] `recover_profile` recupera perfil + sesiones + preguntas (`deleted_at = NULL`)
 - [x] `list_deleted_profiles` devuelve perfiles con `deleted_at IS NOT NULL` (solo zona adulta)
@@ -1004,22 +981,21 @@ Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de
       `recoverSession`, `saveLLMConfig` y `saveParentalConfig` refrescan o disparan sync.
 - [x] Proxy valida `X-Proxy-Key` (shared secret) contra `SHARED_SECRETS`.
 - [x] Proxy valida `X-User-Id` contra tabla de cuentas (excepto GET/HEAD de cuentas).
-- [ ] Proxy permite el POST de creacion de cuentas sin `X-User-Id`. Pendiente: hoy
-      devuelve 401 y el registro no puede completarse.
+- [x] Proxy permite el POST de creacion de cuentas en la raiz de `accounts` sin
+      `X-User-Id`.
 - [x] `BaserowClient` envia `X-Proxy-Key` y `X-User-Id` en cada peticion.
 - [x] URLs del proxy configurables via `.env` (`PROXY_BASEROW_URL`, `PROXY_BREVO_URL`).
-- [ ] La app selecciona el primer valor de `SHARED_SECRETS` cuando es una lista.
-      Pendiente: `baserow.rs` envia el valor completo.
+- [x] La app selecciona el primer valor de `SHARED_SECRETS` cuando es una lista.
 - [x] `build.rs` inyecta variables del `.env` como `cargo:rustc-env`.
-- [ ] `.env` queda fuera del bundle. Pendiente: se copia y se declara como recurso.
+- [x] `.env` queda fuera del bundle.
 - [x] Soft-delete individual de sesiones (`delete_session`/`recover_session`) se propaga via sync
 - [x] `purge_old_sessions` elimina fisicamente sesiones con `deleted_at > 30 días` — solo local, no toca Baserow
 - [x] `write_remote_sessions` inserta sesiones remotas nuevas si existe el perfil local;
       si no, las ignora y anade un error.
 - [x] `write_remote_session_questions` inserta preguntas remotas nuevas si existe la
       sesion local; si no, las ignora y anade un error.
-- [ ] `is_correct` se conserva al descargar preguntas. Pendiente: el boolean JSON se
-      parsea con `value_to_i64` y se guarda como NULL.
+- [x] `is_correct` se conserva al descargar preguntas; el campo remoto es numerico y
+      `value_to_i64` lo interpreta correctamente.
 - [ ] Manejo de errores de red implementado (sin bloqueo de app)
   - Errores capturados y propagados como strings
   - Falta indicador visual "Sin conexion"
@@ -1035,25 +1011,12 @@ Si el `.env` contiene tokens, el artefacto distribuido los incluye. Pendiente de
 Estos puntos estan detectados en el codigo actual y afectan a afirmaciones de esta
 especificacion:
 
-1. `EmailClient` no envia `X-Proxy-Key`; los 5 comandos de email y los envios de codigo
-   de verificacion devuelven 401 contra el proxy.
-2. El proxy no permite el `POST` de creacion en `accounts` sin `X-User-Id`; el registro
-   falla antes de crear la cuenta.
-3. `SHARED_SECRETS` no se divide en `baserow.rs`; una lista con comas no autentica.
-4. `sessions.subject` usa `field_PENDIENTE_SESSION_SUBJECT`; falta crear el field real.
-5. Las escrituras locales de sesiones y preguntas no actualizan `updated_at`; el LWW de
-   progreso no es fiable.
-6. `is_correct` no se parsea como boolean al descargar preguntas; se guarda NULL.
-7. `setup()` restaura una sesion con `cloud_session_user_id` vacio; el auto-login puede
+1. `setup()` restaura una sesion con `cloud_session_user_id` vacio; el auto-login puede
    crear una sesion fantasma tras logout o borrado de cuenta.
-8. `delete_cloud_account` no limpia `cloud_auto_login`; el frontend y la DB quedan
+2. `delete_cloud_account` no limpia `cloud_auto_login`; el frontend y la DB quedan
    incoherentes.
-9. `verify_email_code` marca local antes del PATCH y no hace rollback si Baserow falla.
-10. `CloudTab` esconde el cierre de sesion con email no verificado y esconde cambiar
-    email/eliminar cuenta con email verificado.
-11. `.env` se copia y se declara recurso del bundle; los tokens pueden viajar en el
-    artefacto.
-12. `EmailClient` no configura timeout explicito y no mapea 500/502/503.
-13. `needs_reformulation` y `reformulated_text` existen en SQLite pero no se sincronizan.
-14. El estado parental diario se sincroniza por claves sueltas con LWW; en una cuenta
-    compartida entre dispositivos puede mezclar dias o consumo.
+3. `verify_email_code` marca local antes del PATCH y no hace rollback si Baserow falla.
+4. `CloudTab` esconde el cierre de sesion con email no verificado y esconde cambiar
+   email/eliminar cuenta con email verificado.
+5. El estado parental diario se sincroniza por claves sueltas con LWW; en una cuenta
+   compartida entre dispositivos puede mezclar dias o consumo.

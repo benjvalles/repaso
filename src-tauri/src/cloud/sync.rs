@@ -22,8 +22,7 @@ const FIELD_PROFILES_DELETED_AT: &str = "field_9679183";
 const FIELD_PROFILES_PROMPTS: &str = "field_12324504";
 const FIELD_SESSIONS_DELETED_AT: &str = "field_9679269";
 /// Campo `subject` (asignatura) de la tabla user_sessions en Baserow.
-/// TODO: actualizar con el id real tras crear el campo en Baserow.
-const FIELD_SESSIONS_SUBJECT: &str = "field_PENDIENTE_SESSION_SUBJECT";
+const FIELD_SESSIONS_SUBJECT: &str = "field_12885550";
 const FIELD_QUESTIONS_DELETED_AT: &str = "field_9679279";
 const FIELD_SESSIONS_UPDATED_AT: &str = "field_9679263";
 const FIELD_QUESTIONS_UPDATED_AT: &str = "field_9679275";

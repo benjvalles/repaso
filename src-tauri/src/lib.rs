@@ -532,9 +532,9 @@ async fn start_session(profile_id: String, subject: Subject, state: State<'_, Ap
         let session_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         db.execute(
-            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at)
-             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4)",
-            params![session_id, profile_id, subject.as_str(), now],
+            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at, updated_at)
+             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4, ?5)",
+            params![session_id, profile_id, subject.as_str(), now, now],
         ).map_err(|err| format!("No se pudo crear la sesión: {err}"))?;
         (profile, session_id)
     };
@@ -564,9 +564,9 @@ async fn generate_question(request: GetQuestionRequest, state: State<'_, AppStat
         let session_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         db.execute(
-            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at)
-             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4)",
-            params![session_id, request.profile_id, request.subject.as_str(), now],
+            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at, updated_at)
+             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4, ?5)",
+            params![session_id, request.profile_id, request.subject.as_str(), now, now],
         ).map_err(|err| format!("No se pudo crear sesión temporal: {err}"))?;
         (profile, session_id)
     };
@@ -592,8 +592,8 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
 
         let now = Utc::now().to_rfc3339();
         db.execute(
-            "UPDATE session_questions SET student_answer = ?1, is_correct = ?2, explanation = ?3, answered_at = ?4, time_spent_secs = ?5 WHERE id = ?6",
-            params![request.answer, is_correct, feedback, now, request.time_spent_secs, request.question_id],
+            "UPDATE session_questions SET student_answer = ?1, is_correct = ?2, explanation = ?3, answered_at = ?4, time_spent_secs = ?5, updated_at = ?6 WHERE id = ?7",
+            params![request.answer, is_correct, feedback, now, request.time_spent_secs, now, request.question_id],
         ).map_err(|err| format!("No se pudo guardar la respuesta: {err}"))?;
 
         let session = get_session_by_id(&db, &request.session_id)?;
@@ -604,8 +604,8 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
 
         let new_status = if finished { "completed" } else { "active" };
         db.execute(
-            "UPDATE sessions SET questions_answered = ?1, correct_count = ?2, current_question_index = ?3, status = ?4 WHERE id = ?5",
-            params![new_answered, new_correct, new_index, new_status, request.session_id],
+            "UPDATE sessions SET questions_answered = ?1, correct_count = ?2, current_question_index = ?3, status = ?4, updated_at = ?5 WHERE id = ?6",
+            params![new_answered, new_correct, new_index, new_status, now, request.session_id],
         ).map_err(|err| format!("No se pudo actualizar la sesion: {err}"))?;
 
         if finished {
@@ -741,7 +741,7 @@ fn end_session(session_id: String, state: State<'_, AppState>) -> Result<Session
 
     if session.status == "active" {
         db.execute(
-            "UPDATE sessions SET status = 'completed', ended_at = ?1 WHERE id = ?2",
+            "UPDATE sessions SET status = 'completed', ended_at = ?1, updated_at = ?1 WHERE id = ?2",
             params![now, session_id],
         ).map_err(|err| format!("No se pudo finalizar la sesion: {err}"))?;
         session.status = "completed".to_string();
@@ -1802,8 +1802,8 @@ async fn generate_question_for_session(
         let db = state.db.lock()
             .map_err(|e| format!("[generate_question] Error lockeando db: {e}"))?;
         db.execute(
-            "INSERT INTO session_questions (id, session_id, question_text, correct_answer, concept, difficulty, question_number, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO session_questions (id, session_id, question_text, correct_answer, concept, difficulty, question_number, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 question_id,
                 session_id,
@@ -1812,6 +1812,7 @@ async fn generate_question_for_session(
                 llm_question.concept,
                 llm_question.difficulty,
                 question_number,
+                now,
                 now,
             ],
         ).map_err(|e| format!("[generate_question] Error guardando pregunta en DB: {e}"))?;

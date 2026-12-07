@@ -1,3 +1,4 @@
+use super::shared_secret;
 use reqwest::Client;
 use serde_json::Value;
 use std::future::Future;
@@ -27,11 +28,6 @@ where
 /// URL del proxy Cloudflare Worker para Baserow.
 /// Se inyecta en compile time desde `.env` (variable PROXY_BASEROW_URL).
 const PROXY_BASEROW: &str = env!("PROXY_BASEROW_URL");
-
-/// Shared secret para autenticación contra el proxy.
-/// Se inyecta en compile time desde `.env` (variable SHARED_SECRETS).
-/// Se usa solo el primer valor de la lista (el más reciente).
-const SHARED_SECRET: &str = env!("SHARED_SECRETS");
 
 #[derive(Clone)]
 pub struct BaserowClient {
@@ -86,7 +82,7 @@ impl BaserowClient {
                 if let Some(ref uid) = self.user_id {
                     req = req.header("X-User-Id", uid.as_str());
                 }
-                req = req.header("X-Proxy-Key", SHARED_SECRET);
+                req = req.header("X-Proxy-Key", shared_secret());
                 let resp = req.send()
                     .await
                     .map_err(|e| {
@@ -121,7 +117,7 @@ impl BaserowClient {
             if let Some(ref uid) = self.user_id {
                 req = req.header("X-User-Id", uid.as_str());
             }
-            req = req.header("X-Proxy-Key", SHARED_SECRET);
+            req = req.header("X-Proxy-Key", shared_secret());
             let resp = req.send()
                 .await
                 .map_err(|e| {
@@ -147,7 +143,7 @@ impl BaserowClient {
             if let Some(ref uid) = self.user_id {
                 req = req.header("X-User-Id", uid.as_str());
             }
-            req = req.header("X-Proxy-Key", SHARED_SECRET);
+            req = req.header("X-Proxy-Key", shared_secret());
             let resp = req.send()
                 .await
                 .map_err(|e| {
@@ -173,7 +169,7 @@ impl BaserowClient {
             if let Some(ref uid) = self.user_id {
                 req = req.header("X-User-Id", uid.as_str());
             }
-            req = req.header("X-Proxy-Key", SHARED_SECRET);
+            req = req.header("X-Proxy-Key", shared_secret());
             let resp = req.send()
                 .await
                 .map_err(|e| {

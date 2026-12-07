@@ -162,7 +162,7 @@ class AppState {
         this.llmForm = { ...this.status.llm_config }
         if (!this.status.guardian_pin_set) {
           this.view = "setup_pin"
-        } else if (this.status.profiles.length === 0 && this.status.adult_unlocked) {
+        } else if (this.status.adult_unlocked) {
           this.view = "adult_panel"
         } else {
           this.view = "child_select"

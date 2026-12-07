@@ -1,6 +1,8 @@
+use crate::cloud::shared_secret;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// URL del proxy Cloudflare Worker para Brevo.
 /// Se inyecta en compile time desde `.env` (variable PROXY_BREVO_URL).
@@ -14,7 +16,10 @@ pub struct EmailClient {
 impl EmailClient {
     pub fn new() -> Self {
         Self {
-            client: Client::new(),
+            client: Client::builder()
+                .timeout(Duration::from_secs(30))
+                .build()
+                .expect("No se pudo crear el cliente HTTP para Brevo"),
         }
     }
 
@@ -23,6 +28,10 @@ impl EmailClient {
         h.insert(
             reqwest::header::CONTENT_TYPE,
             reqwest::header::HeaderValue::from_static("application/json"),
+        );
+        h.insert(
+            "X-Proxy-Key",
+            reqwest::header::HeaderValue::from_static(shared_secret()),
         );
         h
     }
@@ -40,7 +49,7 @@ impl EmailClient {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Error de conexion con Brevo: {e}"))?;
+            .map_err(request_error)?;
         let status = resp.status();
         if status.is_success() {
             resp.json::<SendEmailResponse>()
@@ -68,7 +77,7 @@ impl EmailClient {
             .query(&filters)
             .send()
             .await
-            .map_err(|e| format!("Error de conexion con Brevo: {e}"))?;
+            .map_err(request_error)?;
         let status = resp.status();
         if status.is_success() {
             resp.json::<EmailListResponse>()
@@ -92,7 +101,7 @@ impl EmailClient {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| format!("Error de conexion con Brevo: {e}"))?;
+            .map_err(request_error)?;
         let status = resp.status();
         if status.is_success() {
             resp.json::<EmailContentResponse>()
@@ -121,7 +130,7 @@ impl EmailClient {
             .query(&filters)
             .send()
             .await
-            .map_err(|e| format!("Error de conexion con Brevo: {e}"))?;
+            .map_err(request_error)?;
         let status = resp.status();
         if status.is_success() {
             resp.json::<EmailStatusResponse>()
@@ -145,7 +154,7 @@ impl EmailClient {
             .headers(self.headers())
             .send()
             .await
-            .map_err(|e| format!("Error de conexion con Brevo: {e}"))?;
+            .map_err(request_error)?;
         let status = resp.status();
         if status.is_success() {
             Ok(())
@@ -163,13 +172,25 @@ impl EmailClient {
     }
 }
 
+fn request_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "La request a Brevo excedio el tiempo de espera".to_string()
+    } else {
+        format!("Error de conexion con Brevo: {error}")
+    }
+}
+
 fn format_error(operation: &str, status: u16, body: &str) -> String {
     match status {
         400 => format!("Solicitud invalida a Brevo ({operation}): {body}"),
+        401 if body.to_ascii_lowercase().contains("proxy key") => {
+            "No autorizado contra el proxy: X-Proxy-Key invalido".to_string()
+        }
         401 => "La API key de Brevo no es valida".to_string(),
         402 => "No hay creditos suficientes en Brevo para enviar el email".to_string(),
         404 => format!("Recurso no encontrado en Brevo ({operation}): {body}"),
         429 => "Demasiadas requests a Brevo. Intenta mas tarde".to_string(),
+        500 | 502 | 503 => "El servidor de email no esta disponible".to_string(),
         _ => format!("Error en Brevo (HTTP {status}) en {operation}: {body}"),
     }
 }

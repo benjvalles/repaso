@@ -67,7 +67,7 @@
         </span>
         {#if appState.view !== "child_session" && appState.view !== "child_summary"}
           {#if appState.status?.guardian_pin_set}
-            <button class="secondary" type="button" onclick={() => appState.view = "adult_unlock"}>Zona adulta</button>
+            <button class="secondary" type="button" onclick={() => appState.view = appState.status?.adult_unlocked ? "adult_panel" : "adult_unlock"}>Zona adulta</button>
           {/if}
         {/if}
       </div>

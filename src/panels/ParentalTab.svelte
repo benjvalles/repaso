@@ -14,18 +14,24 @@
 
   onMount(() => {
     appState.loadParental()
-    const refresh = () => {
+    const refreshPermissions = () => {
       if (document.visibilityState === "visible") {
         appState.loadParentalPermissions()
       }
     }
-    const timer = setInterval(refresh, 2000)
-    document.addEventListener("visibilitychange", refresh)
-    window.addEventListener("focus", refresh)
+    const refreshAll = () => {
+      if (document.visibilityState === "visible") {
+        appState.loadParentalPermissions()
+        appState.loadParentalStatus()
+      }
+    }
+    const timer = setInterval(refreshPermissions, 2000)
+    document.addEventListener("visibilitychange", refreshAll)
+    window.addEventListener("focus", refreshAll)
     return () => {
       clearInterval(timer)
-      document.removeEventListener("visibilitychange", refresh)
-      window.removeEventListener("focus", refresh)
+      document.removeEventListener("visibilitychange", refreshAll)
+      window.removeEventListener("focus", refreshAll)
     }
   })
 </script>
