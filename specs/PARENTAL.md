@@ -69,6 +69,7 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] La zona infantil muestra el tiempo restante en la seleccion de perfil.
 - [x] La cabecera de sesion muestra el tiempo restante o "Tiempo agotado".
 - [x] El servicio de accesibilidad mide el uso de apps no permitidas.
+- [x] El servicio procesa eventos, ticker y overlay en un hilo propio.
 - [x] El overlay se muestra sobre apps bloqueadas cuando el tiempo llega a cero.
 - [x] Mates, el dialer, el teclado y System UI estan permitidos; el launcher se bloquea
       pero no consume tiempo.
@@ -320,29 +321,43 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 
 `accessibility_service_config.xml`:
 
-- `accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"`
+- `accessibilityEventTypes="typeWindowStateChanged"`
 - `accessibilityFeedbackType="feedbackGeneric"`
-- `accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"`
-- `notificationTimeout="100"`
-- `canRetrieveWindowContent="true"`
+- `accessibilityFlags="flagDefault"`
+- `notificationTimeout="300"`
+- `canRetrieveWindowContent="false"`
 - `description="@string/accessibility_service_description"`
 
 ### Servicio y medicion
 
-- `onAccessibilityEvent` acepta `TYPE_WINDOW_STATE_CHANGED` y `TYPE_WINDOWS_CHANGED`.
-- Si `event.packageName` es nulo, usa `UsageStatsManager.queryUsageStats` con una
-  ventana de 60 segundos y el mayor `lastTimeUsed`.
-- Un ticker cada 5000 ms ejecuta la medicion y actualiza el overlay.
+- `onAccessibilityEvent` solo acepta `TYPE_WINDOW_STATE_CHANGED`; el evento se copia y
+  se procesa en un `HandlerThread` propio, nunca en el hilo principal.
+- El hilo de trabajo tambien gestiona el ticker y el overlay, de modo que el hilo
+  principal (compartido con el WebView) no ejecuta SQLite ni `WindowManager`.
+- Si `event.packageName` es nulo o vacio, usa `UsageStatsManager.queryUsageStats` con
+  una ventana de 60 segundos y el mayor `lastTimeUsed`.
+- Un ticker cada 5000 ms ejecuta la medicion y actualiza el overlay. Si una ventana
+  transitoria (System UI, overlay, teclado) dejo desfasado el paquete actual, el ticker
+  lo corrige con `UsageStatsManager`.
 - `flushUsage` acota cada intervalo a 10 segundos como maximo.
-- No suma si la pantalla esta apagada, si el control esta desactivado o si ya esta
-  bloqueado.
+- No suma ni muestra overlay si la pantalla esta apagada o el keyguard esta puesto, si
+  el control esta desactivado o si ya esta bloqueado. El estado se cachea y se recarga
+  en cada tick y al cambiar de app.
 - Ignora Mates, System UI, launcher, dialer y paquetes permitidos.
+- `switchTo` no hace nada si el paquete no ha cambiado.
+- Al conectar el servicio se siembra el paquete en primer plano para que el ticker
+  mida aunque no llegue ningun evento de cambio de ventana.
 - Mientras el IME esta visible, `imeVisible` pausa `flushUsage`; al volver a una ventana
   no-IME se reanuda la medicion.
-- Hay una gracia de 1.5 segundos para eventos propios al mostrar el overlay.
+- Hay una gracia de 1.5 segundos para eventos propios al mostrar el overlay, comparada
+  con `event.eventTime` (uptime), no con el reloj al procesar el evento.
+- Mientras el overlay esta visible se ignoran los eventos del propio paquete, para no
+  ocultarlo y volver a mostrarlo en bucle.
 - Al abrir Mates desde el overlay, se suprime el overlay durante 4 segundos.
 - `reset_parental_time` y un bonus concedido llaman a `hideOverlayNow` por JNI para
   retirar el overlay sin esperar al ticker.
+- La conexion del puente JNI y la de la app usan el journal por defecto de SQLite con
+  `busy_timeout` de 3 segundos; el servicio no escribe en cada evento.
 
 ### Overlay
 
@@ -483,5 +498,5 @@ No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
 - [x] El overlay se retira de inmediato al reiniciar el tiempo o conceder un bonus.
 - [x] La vista del niño refresca el estado al volver a la app.
 - [x] El bonus y el log se escriben en una transaccion.
-- [ ] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
+- [x] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
 - [ ] Deteccion real de ajustes restringidos.

@@ -584,7 +584,7 @@ async fn generate_question(request: GetQuestionRequest, state: State<'_, AppStat
 /// # Retorna
 /// Resultado de la evaluacion y siguiente paso de la sesion.
 async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>) -> Result<SubmitAnswerResponse, String> {
-    let (is_correct, feedback, correct_answer, finished, profile, subject) = {
+    let (is_correct, feedback, correct_answer, finished, profile, subject, bonus_granted) = {
         let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
         let question = get_question_by_id(&db, &request.question_id)?;
 
@@ -608,23 +608,23 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
             params![new_answered, new_correct, new_index, new_status, now, request.session_id],
         ).map_err(|err| format!("No se pudo actualizar la sesion: {err}"))?;
 
-        if finished {
+        let bonus_granted = if finished {
             match grant_parental_bonus_if_earned(
                 &db,
                 &request.session_id,
                 new_correct,
                 session.total_questions,
             ) {
-                Ok(Some(_)) => {
-                    #[cfg(target_os = "android")]
-                    {
-                        let _ = parental_android::hide_overlay();
-                    }
+                Ok(Some(_)) => true,
+                Ok(None) => false,
+                Err(err) => {
+                    eprintln!("[parental] No se pudo conceder el bonus: {err}");
+                    false
                 }
-                Ok(None) => {}
-                Err(err) => eprintln!("[parental] No se pudo conceder el bonus: {err}"),
             }
-        }
+        } else {
+            false
+        };
 
         let profile = if !finished {
             Some(get_profile_by_id(&db, &session.profile_id)?)
@@ -632,8 +632,15 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
             None
         };
 
-        (is_correct, feedback, question.correct_answer, finished, profile, session.subject)
+        (is_correct, feedback, question.correct_answer, finished, profile, session.subject, bonus_granted)
     };
+
+    #[cfg(target_os = "android")]
+    if bonus_granted {
+        let _ = parental_android::hide_overlay();
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = bonus_granted;
 
     let next_question = if !finished {
         let profile = profile.unwrap();
