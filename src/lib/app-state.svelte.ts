@@ -876,7 +876,7 @@ class AppState {
     if (!window.confirm("Eliminar la cuenta de nube permanentemente? Esta accion no se puede deshacer.")) return
     await this.run(async () => {
       await invoke("delete_cloud_account")
-      this.cloudStatus = { connected: false, user_name: null, email: null, last_sync: null, auto_login: false, email_verified: false }
+      await this.refreshStatus()
       this.notice = "Cuenta de nube eliminada"
     })
   }

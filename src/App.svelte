@@ -30,8 +30,12 @@
     await appState.refreshStatus()
     if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
       if (appState.cloudStatus.email_verified) {
-        await invoke<SyncResult>("sync_all_data")
-        await appState.refreshStatus()
+        try {
+          await invoke<SyncResult>("sync_all_data")
+          await appState.refreshStatus()
+        } catch {
+          // La sync de arranque es silenciosa: la app sigue con datos locales.
+        }
         appState.notice = `Sesión de nube restaurada`
       } else {
         appState.notice = `Sesión de nube restaurada. Verifica tu email en la pestana Nube`

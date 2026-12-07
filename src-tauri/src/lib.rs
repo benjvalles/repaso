@@ -1892,13 +1892,15 @@ pub fn run() {
                         set_setting(&db, CLOUD_EMAIL_VERIFIED_KEY, "false")
                             .map_err(|err| format!("No se pudo inicializar la configuración: {err}"))?;
                     }
-                    user_id.map(|uid| CloudSession {
-                        user_id: uid,
-                        user_name: get_setting(&db, CLOUD_USER_NAME_KEY)
-                            .ok().flatten().unwrap_or_else(|| "Usuario".to_string()),
-                        email: get_setting(&db, CLOUD_EMAIL_KEY)
-                            .ok().flatten().unwrap_or_default(),
-                    })
+                    user_id
+                        .filter(|uid| !uid.trim().is_empty())
+                        .map(|uid| CloudSession {
+                            user_id: uid,
+                            user_name: get_setting(&db, CLOUD_USER_NAME_KEY)
+                                .ok().flatten().unwrap_or_else(|| "Usuario".to_string()),
+                            email: get_setting(&db, CLOUD_EMAIL_KEY)
+                                .ok().flatten().unwrap_or_default(),
+                        })
                 } else {
                     None
                 }

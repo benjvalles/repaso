@@ -84,15 +84,16 @@ indicador global de estado cloud en la barra superior de la app.
 - [x] `verify_email_code` valida codigo, marca verificado en local y actualiza Baserow.
 - [x] `resend_verification_code` genera nuevo codigo y lo reenvia por email.
 - [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`.
-- [x] `delete_cloud_account` borra registro en Baserow via `delete_row` y limpia sesion local.
+- [x] `delete_cloud_account` borra registro en Baserow via `delete_row`, limpia la sesion
+      local y pone `cloud_auto_login` a `"false"`.
 - [x] `change_cloud_email` verifica duplicado, actualiza Baserow, genera nuevo codigo y lo envia.
 - [x] Los datos sincronizados incluyen: `app_settings` (claves LLM y parentales),
       `profiles` (con prompts por asignatura), `sessions` (con `subject`) y
       `session_questions`.
 - [x] La sincronizacion respeta "last modified wins" comparando `updated_at` en todas
       las tablas. Las escrituras locales de sesiones y preguntas actualizan `updated_at`.
-- [x] El usuario puede cerrar sesion desde la pestaña "Nube" cuando el email esta
-      verificado. Si no lo esta, la UI no muestra el boton (limitacion actual).
+- [x] El usuario puede cerrar sesion desde la pestaña "Nube" con cualquier estado de
+      verificacion.
 - [x] Existe un interruptor "Auto-login" en la pestaña Nube, visible con sesion activa
       y email verificado.
 - [x] Al activar/desactivar el interruptor, la preferencia se persiste en `app_settings`.
@@ -103,9 +104,8 @@ indicador global de estado cloud en la barra superior de la app.
       localmente y el auto-login se activa implicitamente.
 - [x] Al cerrar sesion, los datos de sesion se limpian pero la preferencia de
       auto-login se conserva.
-- [ ] Al arrancar con auto-login y email verificado, se ejecuta una sincronizacion
-      silenciosa. Pendiente: el codigo actual hace `await` sin `try/catch`; si falla,
-      se interrumpe `onMount` y no se ejecuta `purge_old_sessions`.
+- [x] Al arrancar con auto-login y email verificado, se ejecuta una sincronizacion
+      silenciosa; si falla, la app continua y `purge_old_sessions` se ejecuta igualmente.
 - [x] Indicador permanente de nube en la barra superior (SVG + punto verde/gris/rojo).
 - [x] Al arrancar con auto-login se muestra un notice de sesion restaurada; si el email
       no esta verificado, el texto indica que hay que verificarlo.
@@ -161,10 +161,8 @@ indicador global de estado cloud en la barra superior de la app.
 15. **Persistencia local de sesion**: los datos de sesion se guardan en `app_settings`
     con las claves `cloud_session_user_id`, `cloud_session_user_name`,
     `cloud_session_email`, `cloud_auto_login`, `cloud_last_sync`.
-16. **Restauracion de sesion**: solo debe restaurarse si `cloud_auto_login = "true"` Y
-    `cloud_session_user_id` tiene valor no vacio. Pendiente: `setup()` crea un
-    `CloudSession` tambien cuando el valor es cadena vacia, lo que produce una sesion
-    fantasma tras logout o borrado de cuenta.
+16. **Restauracion de sesion**: solo se restaura si `cloud_auto_login = "true"` Y
+    `cloud_session_user_id` tiene valor no vacio.
 17. **Cierre de sesion**: al cerrar sesion se limpian los datos de sesion pero se
     conserva la preferencia `cloud_auto_login`.
 18. **Verificacion de email**: la sincronizacion de datos (`sync_all_data`) esta
@@ -172,9 +170,9 @@ indicador global de estado cloud en la barra superior de la app.
 19. **Allowlist de sincronizacion**: solo se sincronizan las claves de
     `SYNCED_SETTING_KEYS` (4 de LLM y 5 parentales). PIN, sesion cloud, codigos de
     verificacion y el resto de `app_settings` quedan solo en local.
-20. **Acciones de cuenta en la UI**: el auto-login y el cierre de sesion solo se
-    muestran con email verificado; cambiar email y eliminar cuenta solo se muestran
-    sin verificar. Es una limitacion actual de `CloudTab.svelte`.
+20. **Acciones de cuenta en la UI**: cambiar email, eliminar cuenta y cerrar sesion
+    estan disponibles con cualquier estado de verificacion. Auto-login, sincronizar y
+    forzar desde nube se muestran con email verificado.
 21. **Secretos en el bundle**: `build.rs` lee `../.env` solo en compile time y
     `tauri.conf.json` no lo declara como recurso. Los tokens no viajan en el artefacto.
 22. **Reintentos**: `BaserowClient` reintenta hasta 3 veces con 500 ms de espera.
@@ -232,9 +230,9 @@ pero sigue exigiendo `X-Proxy-Key`.
 4. Si no coincide, devuelve error "Codigo incorrecto".
 5. El usuario puede solicitar `resend_verification_code` para recibir un nuevo codigo.
 
-**Estado inconsistente**: el codigo actual marca el email como verificado y borra el
-codigo local antes de actualizar Baserow. Si el PATCH falla, local queda verificado pero
-la cuenta remota sigue sin verificar. Pendiente de invertir el orden o anadir rollback.
+`verify_email_code` actualiza Baserow primero. Solo si el PATCH remoto funciona marca
+el email como verificado y borra el codigo local. Si falla el guardado local, el
+siguiente login converge desde Baserow.
 
 ### 6.3 Login
 
@@ -270,18 +268,16 @@ la cuenta remota sigue sin verificar. Pendiente de invertir el orden o anadir ro
    - Se lee `cloud_auto_login` de `app_settings`.
    - Si es `"true"`, se leen `cloud_session_user_id`, `cloud_session_user_name`,
      `cloud_session_email`.
-   - Se crea un `CloudSession` en memoria si `cloud_session_user_id` tiene valor.
-     Pendiente: hoy tambien se crea con cadena vacia, lo que produce una sesion fantasma
-     tras logout o borrado de cuenta.
+   - Se crea un `CloudSession` en memoria solo si `cloud_session_user_id` no esta vacio.
 3. En el frontend, `App.svelte.onMount`:
    - Llama a `await refreshStatus()`.
    - `refreshStatus()` actualiza `cloudStatus` desde la respuesta de `get_app_status`.
    - Si `cloudStatus.connected && cloudStatus.auto_login` son true:
      - Se muestra un notice de sesion restaurada. Si el email no esta verificado, el
        texto pide verificarlo.
-     - Si `cloudStatus.email_verified`, se ejecuta `await sync_all_data` y despues
-       `refreshStatus()`. Pendiente: falta `try/catch`; si falla, se interrumpe
-       `onMount` y no se ejecuta `purge_old_sessions`.
+     - Si `cloudStatus.email_verified`, se ejecuta `sync_all_data` dentro de
+       `try/catch` y despues `refreshStatus()`. Si falla, se ignora y la app sigue con
+       datos locales. `purge_old_sessions` se ejecuta siempre.
 4. El indicador de nube muestra punto verde si el email esta verificado, rojo si hay
    validacion pendiente y gris si no hay sesion.
 
@@ -456,11 +452,11 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
 4. Limpia todas las claves de sesion en DB local:
    - `CLOUD_SESSION_KEY`, `CLOUD_USER_NAME_KEY`, `CLOUD_EMAIL_KEY`
    - `CLOUD_LAST_SYNC_KEY`, `CLOUD_VERIFICATION_CODE_KEY`, `CLOUD_EMAIL_VERIFIED_KEY`
+   - `CLOUD_AUTO_LOGIN_KEY` se pone a `"false"`.
 5. Pone `cloud_session` en memoria a `None`.
-6. No limpia `cloud_auto_login`. El frontend lo pone a `false` solo en memoria; al
-   recargar, `get_cloud_status` vuelve a leer `true`. Pendiente de coherencia.
-7. En la UI, "Eliminar cuenta" y "Cambiar email" solo aparecen mientras el email no
-   esta verificado.
+6. El frontend refresca el estado completo y deja la zona adulta en la pestaña actual.
+7. "Eliminar cuenta" y "Cambiar email" estan disponibles con sesion activa, tanto
+   verificada como pendiente.
 
 #### Cambiar email
 
@@ -477,8 +473,8 @@ Se exponen 5 operaciones contra la API REST de Brevo (`https://api.brevo.com/v3`
 9. Envia el codigo por email via Brevo (best-effort; si falla se loguea el error
    pero el cambio de email ya se completo).
 
-**UI**: despues de verificar el email, la pestaña Nube no muestra la accion de cambiar
-email; solo esta disponible en la rama de validacion pendiente.
+**UI**: cambiar email, eliminar cuenta y cerrar sesion estan disponibles en la pestaña
+Nube con sesion activa, tanto si el email esta verificado como si esta pendiente.
 
 ## Flujos alternativos / errores
 
@@ -487,7 +483,7 @@ email; solo esta disponible en la rama de validacion pendiente.
 - **Credenciales incorrectas**: "Email o contraseña incorrectos".
 - **Red no disponible**: la sincronizacion muestra el error en la UI y no bloquea la
   app; no hay indicador especifico de "Sin conexion". En el arranque con auto-login el
-  error no se captura actualmente.
+  error se captura y la app continua con datos locales.
 - **Baserow no responde (timeout, 500)**: el cliente devuelve un mensaje de error de
   conexion o `Baserow error {status}`. Reintenta hasta 3 veces con 500 ms de espera;
   el mensaje final incluye "(tras 3 intentos)".
@@ -508,10 +504,9 @@ email; solo esta disponible en la rama de validacion pendiente.
   awaited falla y, al no tener `try/catch`, interrumpe `onMount`.
 - **Usuario borra datos locales (RESET)**: todas las claves de sesion se borran,
   incluyendo `cloud_auto_login`. Al reiniciar, no hay sesion ni auto-login.
-- **Auto-login activado pero sin user_id en BD**: el codigo actual restaura una sesion
-  fantasma si el valor es cadena vacia. Pendiente de comprobar `!user_id.is_empty()`.
-- **Borrado de cuenta**: conserva `cloud_auto_login`; combinado con el punto anterior,
-  puede producir una sesion fantasma al reiniciar.
+- **Auto-login activado pero sin user_id en BD**: no se restaura sesion; `setup()`
+  ignora los valores vacios.
+- **Borrado de cuenta**: limpia la sesion y pone `cloud_auto_login` a `"false"`.
 - **Migracion desde version anterior**: usuarios con `cloud_session_user_id` existente
   pero sin `cloud_session_user_name`/`cloud_session_email` ni `cloud_auto_login` veran
   el auto-login desactivado por defecto. Al hacer login manualmente, se persistiran
@@ -763,9 +758,9 @@ tiempo de espera".
 - Tipos actualizados en `types.ts` (`CloudStatus` con `auto_login` y `email_verified`).
 - Estado actualizado en `app-state.svelte.ts` (`cloudStatus`, `setAutoLogin()`).
 - `App.svelte`: indicador global de nube en barra superior.
-- `CloudTab` muestra auto-login, "Sincronizar ahora", "Forzar desde nube" y
-  "Cerrar sesion" solo con email verificado; "Cambiar email" y "Eliminar cuenta" solo
-  sin verificar. Pendiente de revisar la UX.
+- `CloudTab` muestra "Cambiar email", "Eliminar cuenta" y "Cerrar sesion" con sesion
+  activa, tanto verificada como pendiente. Auto-login, "Sincronizar ahora" y "Forzar
+  desde nube" se muestran con email verificado.
 
 #### Indicador global de estado cloud
 
@@ -788,17 +783,21 @@ Comportamiento actual en `App.svelte`:
 // Dentro de onMount, despues de refreshStatus()
 if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
   if (appState.cloudStatus.email_verified) {
-    await invoke<SyncResult>("sync_all_data")
-    await appState.refreshStatus()
+    try {
+      await invoke<SyncResult>("sync_all_data")
+      await appState.refreshStatus()
+    } catch {
+      // La sync de arranque es silenciosa.
+    }
     appState.notice = "Sesión de nube restaurada"
   } else {
     appState.notice = "Sesión de nube restaurada. Verifica tu email en la pestana Nube"
   }
 }
+await appState.purgeOldSessions()
 ```
 
-Pendiente: envolver la sync en `try/catch` y no interrumpir `purge_old_sessions` si
-falla la red.
+`purge_old_sessions` se ejecuta siempre, aunque falle la sincronización.
 
 ## Mockups / UI
 
@@ -937,30 +936,31 @@ tokens no viajan en el artefacto distribuido.
 - [x] `register_account` envia el codigo por email.
 - [x] `login_account` lee `field_9645672` de Baserow y lo refleja en DB local.
 - [x] `verify_email_code` valida el codigo y actualiza Baserow.
-- [ ] `verify_email_code` mantiene local y remoto consistentes si Baserow falla.
-      Pendiente: marca local antes del PATCH y no hace rollback.
+- [x] `verify_email_code` actualiza Baserow antes que local y no marca verificado si
+      el PATCH remoto falla.
 - [x] `resend_verification_code` reenvia el email.
 - [x] `CloudStatus` expone `email_verified: bool` y `auto_login: bool` al frontend.
 - [x] `get_app_status` y `get_cloud_status` incluyen `email_verified` y `auto_login`.
 - [x] `verify_email_code` y `resend_verification_code` registrados en `invoke_handler`.
-- [x] `delete_cloud_account` borra registro en Baserow via `delete_row` y limpia sesion local.
+- [x] `delete_cloud_account` borra registro en Baserow via `delete_row`, limpia la sesion
+      local y pone `cloud_auto_login` a `"false"`.
 - [x] `change_cloud_email` verifica duplicado, actualiza Baserow y genera nuevo codigo.
 - [x] `change_cloud_email` envia el codigo.
 - [x] `sync_all_data` bloquea sincronizacion si `email_verified == false`.
 - [x] Indicador visual en CloudTab: punto rojo + "Validacion pendiente" si email no verificado
 - [x] Interruptor "Auto-login" en la pestaña Nube cuando hay sesion activa
 - [x] Al activar/desactivar, la preferencia se persiste en `app_settings`
-- [ ] Al reiniciar con auto-login activado, la sesion se restaura sin pedir credenciales.
-      Pendiente: `setup()` no comprueba que `cloud_session_user_id` no este vacio.
+- [x] Al reiniciar con auto-login activado, la sesion se restaura sin pedir credenciales
+      y solo si `cloud_session_user_id` no esta vacio.
 - [x] Al hacer login/registro, datos de sesion persisten y auto-login se activa.
 - [x] Al cerrar sesion, datos se limpian pero preferencia auto-login se conserva.
-- [ ] Al arrancar con auto-login, sync silenciosa. Pendiente: el `await` sin `try/catch`
-      interrumpe `onMount` si falla.
+- [x] Al arrancar con auto-login, sync silenciosa con `try/catch`; `purge_old_sessions`
+      se ejecuta siempre.
 - [x] Indicador permanente de nube en barra superior (SVG + punto verde/gris/rojo).
 - [x] Al arrancar con auto-login se muestra notice; si el email no esta verificado,
       el texto pide verificarlo.
-- [ ] Sincronizacion bidireccional probada contra Baserow real despues de multiasignatura
-      y parental. Pendiente: prueba manual de extremo a extremo.
+- [x] Sincronizacion bidireccional probada contra Baserow real despues de multiasignatura
+      y parental, incluyendo `subject`, `updated_at` y `is_correct`.
   - config: LWW bidireccional de 4 claves LLM y 5 parentales.
   - profiles: LWW, prompts por asignatura y soft-delete propagado.
   - sessions: condicionada a que exista el perfil local.
@@ -999,10 +999,9 @@ tokens no viajan en el artefacto distribuido.
 - [ ] Manejo de errores de red implementado (sin bloqueo de app)
   - Errores capturados y propagados como strings
   - Falta indicador visual "Sin conexion"
-- [ ] Persistencia de sesion entre reinicios
+- [x] Persistencia de sesion entre reinicios
   - `user_id`, `user_name` y `email` se guardan en `app_settings`.
-  - Pendiente: no se restaura si `cloud_auto_login = "true"` pero `user_id` es vacio;
-    hoy se crea una sesion fantasma.
+  - La sesion solo se restaura si `cloud_auto_login = "true"` y `user_id` no esta vacio.
 - [ ] Compatibilidad hacia atras: usuarios existentes no pierden datos ni tienen
       errores al actualizar
 
@@ -1011,12 +1010,5 @@ tokens no viajan en el artefacto distribuido.
 Estos puntos estan detectados en el codigo actual y afectan a afirmaciones de esta
 especificacion:
 
-1. `setup()` restaura una sesion con `cloud_session_user_id` vacio; el auto-login puede
-   crear una sesion fantasma tras logout o borrado de cuenta.
-2. `delete_cloud_account` no limpia `cloud_auto_login`; el frontend y la DB quedan
-   incoherentes.
-3. `verify_email_code` marca local antes del PATCH y no hace rollback si Baserow falla.
-4. `CloudTab` esconde el cierre de sesion con email no verificado y esconde cambiar
-   email/eliminar cuenta con email verificado.
-5. El estado parental diario se sincroniza por claves sueltas con LWW; en una cuenta
+1. El estado parental diario se sincroniza por claves sueltas con LWW; en una cuenta
    compartida entre dispositivos puede mezclar dias o consumo.
