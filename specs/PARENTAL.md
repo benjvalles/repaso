@@ -45,7 +45,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 6. Si acierta mas de 5, se concede **bonus de tiempo**: 60 minutos si estaba agotado,
    30 minutos si aun quedaba tiempo.
 7. El bonus se acumula y **no tiene tope diario**.
-8. Al cambiar el dia local, el consumo y el bonus se reinician de forma perezosa.
+8. Al cambiar el dia parental (a las 06:00 hora local), el consumo y el bonus se
+   reinician de forma perezosa.
 9. El adulto puede **reiniciar el consumo de hoy** desde el panel adulto.
 10. La pestaña muestra el **estado de los permisos** de accesibilidad, overlay, acceso
     de uso y ajustes restringidos, con botones para abrir cada ajuste.
@@ -77,7 +78,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] El bonus se concede con 10 preguntas y mas de 5 aciertos.
 - [x] El bonus es de 60 minutos si estaba bloqueado y de 30 si no.
 - [x] El bonus se acumula sin tope diario.
-- [x] El reset diario es perezoso y usa la fecha local.
+- [x] El reset diario es perezoso y usa el dia parental (la fecha local desplazada
+      6 horas, con rueda a las 06:00).
 - [x] La tabla local `parental_bonus_log` registra las aprobaciones.
 - [x] Las cinco claves parentales se sincronizan por `user_config`.
 - [x] Hay tests Rust para los bonus de 60, 30 y el rechazo con 5 aciertos.
@@ -90,8 +92,10 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 ## Reglas de negocio
 
 1. **Limite diario**: entre 5 y 1440 minutos. Valor por defecto: 60 minutos.
-2. **Reset diario**: al consultar el estado, si `parental_state_date` no es la fecha
-   local actual, se ponen a cero `used_seconds` y `bonus_seconds`.
+2. **Reset diario**: el dia parental es la fecha local desplazada 6 horas, de modo
+   que rueda a las 06:00 y no a medianoche. Al consultar el estado, si
+   `parental_state_date` no es el dia parental actual, se ponen a cero
+   `used_seconds` y `bonus_seconds`.
 3. **Calculo**:
    `remaining = daily_limit_minutes * 60 + bonus_seconds - used_seconds`, con minimo 0.
    `blocked = enabled && remaining == 0`.
@@ -192,7 +196,7 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 |-------|-------|-------------|
 | `parental_enabled` | `"true"`/`"false"` | Control activo o desactivado |
 | `parental_daily_limit_minutes` | numero | Limite diario en minutos |
-| `parental_state_date` | `YYYY-MM-DD` | Fecha local del estado |
+| `parental_state_date` | `YYYY-MM-DD` | Dia parental (fecha local - 6 h); rueda a las 06:00 |
 | `parental_state_used_seconds` | numero | Segundos consumidos hoy |
 | `parental_state_bonus_seconds` | numero | Segundos de bonus acumulados hoy |
 
@@ -449,8 +453,10 @@ pagina.
 - `concede_media_hora_si_queda_tiempo`.
 - `no_concede_bonus_con_cinco_aciertos`.
 - `no_concede_bonus_dos_veces_para_la_misma_sesion`.
+- `reinicia_consumo_y_bonus_al_cambiar_el_dia_parental`.
+- `mantiene_el_estado_mientras_dure_el_mismo_dia_parental`.
 
-No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
+No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
 
 ## Limitaciones conocidas
 
@@ -486,7 +492,7 @@ No hay tests de reset diario, suma de uso, allowlist, permisos, comandos ni UI.
 - [x] Allowlist de Mates, dialer, teclado y System UI.
 - [x] Launcher bloqueado pero no contabilizado.
 - [x] Bonus de 60/30 minutos con 10 preguntas y mas de 5 aciertos.
-- [x] Reset diario perezoso.
+- [x] Reset diario perezoso con rueda a las 06:00 hora local.
 - [x] Tabla `parental_bonus_log`.
 - [x] Sync de las cinco claves por `user_config`.
 - [x] Tests Rust del bonus, incluida la deduplicacion por sesion.

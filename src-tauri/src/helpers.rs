@@ -300,9 +300,14 @@ pub fn set_setting(db: &Connection, key: &str, value: &str) -> Result<(), String
     Ok(())
 }
 
-/// Devuelve la fecha local actual en formato `YYYY-MM-DD`.
-pub fn local_today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+/// Devuelve el dia parental en formato `YYYY-MM-DD`.
+///
+/// Resta 6 horas a la hora local, de modo que el dia cambia a las 06:00 en
+/// lugar de a medianoche.
+pub fn parental_day() -> String {
+    (chrono::Local::now() - chrono::Duration::hours(6))
+        .format("%Y-%m-%d")
+        .to_string()
 }
 
 /// Lee un valor numerico de `app_settings` y devuelve 0 si no existe o es invalido.
@@ -312,7 +317,8 @@ fn read_seconds_setting(db: &Connection, key: &str) -> Result<u64, String> {
 
 /// Garantiza que el estado parental del dia actual exista.
 ///
-/// Si la fecha guardada no es hoy, reinicia el consumo y el bonus del dia.
+/// Si la fecha guardada no es el dia parental (la fecha local desplazada 6
+/// horas, es decir, el dia rueda a las 06:00), reinicia el consumo y el bonus.
 ///
 /// # Argumentos
 ///
@@ -323,7 +329,7 @@ fn read_seconds_setting(db: &Connection, key: &str) -> Result<u64, String> {
 /// * `Ok(())` si el estado quedo inicializado.
 /// * `Err(String)` si fallo la lectura o escritura de la configuracion.
 pub fn ensure_parental_today(db: &Connection) -> Result<(), String> {
-    let today = local_today();
+    let today = parental_day();
     let stored = get_setting(db, PARENTAL_DATE_KEY)?;
     if stored.is_none() {
         let configured = get_setting(db, PARENTAL_ENABLED_KEY)?.is_some()
@@ -385,7 +391,7 @@ pub fn load_parental_status(db: &Connection) -> Result<ParentalStatus, String> {
     let total_seconds = config.daily_limit_minutes as u64 * 60 + bonus_seconds;
     let remaining_seconds = total_seconds.saturating_sub(used_seconds);
     Ok(ParentalStatus {
-        date: local_today(),
+        date: parental_day(),
         enabled: config.enabled,
         daily_limit_minutes: config.daily_limit_minutes,
         used_seconds,
@@ -1332,7 +1338,7 @@ mod parental_tests {
         setup_database(&db).expect("esquema");
         set_setting(&db, PARENTAL_ENABLED_KEY, "true").expect("enabled");
         set_setting(&db, PARENTAL_LIMIT_KEY, "60").expect("limit");
-        set_setting(&db, PARENTAL_DATE_KEY, &local_today()).expect("date");
+        set_setting(&db, PARENTAL_DATE_KEY, &parental_day()).expect("date");
         set_setting(&db, PARENTAL_USED_KEY, &used_seconds.to_string()).expect("used");
         set_setting(&db, PARENTAL_BONUS_KEY, "0").expect("bonus");
         db
@@ -1385,5 +1391,41 @@ mod parental_tests {
         assert_eq!(second, None);
         let status = load_parental_status(&db).unwrap();
         assert_eq!(status.bonus_seconds, 1800);
+    }
+
+    /// Devuelve el dia parental anterior al actual.
+    fn parental_day_before() -> String {
+        chrono::NaiveDate::parse_from_str(&parental_day(), "%Y-%m-%d")
+            .expect("fecha parental valida")
+            .checked_sub_signed(chrono::Duration::days(1))
+            .expect("dia anterior")
+            .format("%Y-%m-%d")
+            .to_string()
+    }
+
+    #[test]
+    fn reinicia_consumo_y_bonus_al_cambiar_el_dia_parental() {
+        let db = parental_db(1800);
+        set_setting(&db, PARENTAL_DATE_KEY, &parental_day_before()).expect("date");
+        set_setting(&db, PARENTAL_BONUS_KEY, "900").expect("bonus");
+
+        ensure_parental_today(&db).unwrap();
+
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.date, parental_day());
+        assert_eq!(status.used_seconds, 0);
+        assert_eq!(status.bonus_seconds, 0);
+        assert!(!status.blocked);
+    }
+
+    #[test]
+    fn mantiene_el_estado_mientras_dure_el_mismo_dia_parental() {
+        let db = parental_db(1800);
+
+        ensure_parental_today(&db).unwrap();
+
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.used_seconds, 1800);
+        assert_eq!(status.bonus_seconds, 0);
     }
 }
