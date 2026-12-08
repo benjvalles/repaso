@@ -101,9 +101,10 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
    `blocked = enabled && remaining == 0`.
 4. **Consumo**: solo descuentan tiempo las apps que no estan en la allowlist. Mates,
    dialer, teclado, System UI y launcher no consumen.
-5. **Allowlist**: `es.benjamin.mates`, `com.android.systemui`, el dialer por defecto y
-   el teclado por defecto. El launcher no esta en la allowlist de bloqueo, pero se
-   excluye del consumo.
+5. **Allowlist**: `es.benjamin.mates`, `com.android.systemui`, el dialer por defecto
+   (`TelecomManager.getDefaultDialerPackage()`) y el teclado por defecto
+   (`Settings.Secure.DEFAULT_INPUT_METHOD`). El launcher no esta en la allowlist de
+   bloqueo, pero se excluye del consumo.
 6. **Teclado**: los eventos del IME se ignoran y el IME esta permitido. Mientras el
    teclado esta visible, el servicio pausa el consumo. Al cerrarse, reanuda la medicion
    de la app de fondo.
@@ -338,11 +339,13 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
   se procesa en un `HandlerThread` propio, nunca en el hilo principal.
 - El hilo de trabajo tambien gestiona el ticker y el overlay, de modo que el hilo
   principal (compartido con el WebView) no ejecuta SQLite ni `WindowManager`.
-- Si `event.packageName` es nulo o vacio, usa `UsageStatsManager.queryUsageStats` con
-  una ventana de 60 segundos y el mayor `lastTimeUsed`.
+- Si `event.packageName` es nulo o vacio, obtiene el paquete con
+  `UsageStatsManager.queryEvents` (ultimo `MOVE_TO_FOREGROUND` de los ultimos 10
+  minutos) y, si no hay eventos, con `queryUsageStats` (ultimos 60 segundos y el mayor
+  `lastTimeUsed`).
 - Un ticker cada 5000 ms ejecuta la medicion y actualiza el overlay. Si una ventana
   transitoria (System UI, overlay, teclado) dejo desfasado el paquete actual, el ticker
-  lo corrige con `UsageStatsManager`.
+  lo corrige con el mismo `queryEvents`.
 - `flushUsage` acota cada intervalo a 10 segundos como maximo.
 - No suma ni muestra overlay si la pantalla esta apagada o el keyguard esta puesto, si
   el control esta desactivado o si ya esta bloqueado. El estado se cachea y se recarga
