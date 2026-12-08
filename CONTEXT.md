@@ -186,8 +186,9 @@ El idioma de las respuestas del LLM se fuerza mediante el locale del dispositivo
 - Los prompts pueden recibir contexto pedagogico manual del perfil para preguntas, explicaciones y reformulaciones.
 - Los proveedores registran en stderr el prompt exacto enviado al LLM para depuración local.
 - Configuración LLM persistida en `app_settings` (proveedor, modelo, URL, API key).
-- Comandos Tauri: `get_llm_config`, `set_llm_config`, `test_llm_connection`.
+- Comandos Tauri: `get_llm_config`, `set_llm_config`, `test_llm_connection`, `list_llm_models`.
 - UI adulta con pestaña "IA / LLM" para configurar proveedor.
+- Selector de modelos en esa pestaña: el campo "Modelo" es un desplegable que lista en tiempo real los modelos del proveedor configurado (OpenAI `GET /v1/models`, Ollama `GET /api/tags`, Gemini `GET /v1beta/models`), con opción "Otro" para escribir uno a mano si la lista no está disponible.
 - Dependencias: `reqwest`, `tokio`, `async-trait`, `thiserror`, `derive_more`.
 - Cuando el historial no tiene datos suficientes (<2 preguntas por concepto), se usa un concepto predeterminado por curso (`get_default_concept_for_year()`): sumas/restas (1o), multiplicación (3o), fracciones/decimales (5o), porcentajes (6o), etc.
 - Las respuestas vacías del LLM se detectan antes del parseo JSON y devuelven un error claro en vez de "EOF while parsing a value".

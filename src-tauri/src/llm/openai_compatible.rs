@@ -185,4 +185,20 @@ impl OpenAICompatibleProvider {
             .map(String::from)
             .ok_or_else(|| "Respuesta vacia".to_string())
     }
+
+    /// Lista los modelos disponibles en el servidor OpenAI-compatible (`GET /v1/models`).
+    ///
+    /// # Retorna
+    /// Vector con los identificadores de modelo ordenados alfabeticamente.
+    pub async fn list_models(&self) -> Result<Vec<String>, String> {
+        let client = Client::builder().timeout(self.timeout).build().map_err(|e| e.to_string())?;
+        let url = format!("{}/v1/models", self.base_url);
+        let json = common::get_json(&client, &url, &self.api_key, &self.extra_headers, "openai-compatible").await?;
+        let mut models: Vec<String> = json["data"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        models.sort();
+        Ok(models)
+    }
 }

@@ -156,4 +156,20 @@ impl OllamaProvider {
             .map(String::from)
             .ok_or_else(|| "Respuesta vacia de Ollama".to_string())
     }
+
+    /// Lista los modelos instalados en Ollama (`GET /api/tags`).
+    ///
+    /// # Retorna
+    /// Vector con los nombres de modelo ordenados alfabeticamente.
+    pub async fn list_models(&self) -> Result<Vec<String>, String> {
+        let client = Client::builder().timeout(self.timeout).build().map_err(|e| e.to_string())?;
+        let url = format!("{}/api/tags", self.base_url);
+        let json = common::get_json(&client, &url, "", &[], "ollama").await?;
+        let mut models: Vec<String> = json["models"]
+            .as_array()
+            .map(|arr| arr.iter().filter_map(|m| m["name"].as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        models.sort();
+        Ok(models)
+    }
 }

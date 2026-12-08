@@ -458,6 +458,29 @@ fn test_llm_connection(request: LLMConfigRequest, state: State<'_, AppState>) ->
         .map_err(|err| format!("Error: {err}"))
 }
 
+#[tauri::command]
+/// Lista los modelos disponibles en el proveedor LLM configurado.
+/// Usa la configuracion enviada por el formulario, sin guardarla.
+///
+/// # Parámetros
+/// - `request`: Configuración LLM editada en el formulario (`LLMConfigRequest`).
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// Vector con los identificadores de modelo ordenados alfabeticamente.
+fn list_llm_models(request: LLMConfigRequest, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    require_adult_unlocked(&state)?;
+    let config = LLMConfig {
+        provider: request.provider,
+        model: request.model,
+        base_url: request.base_url,
+        api_key: request.api_key,
+    };
+    let provider = build_provider(&config);
+    let rt = tokio::runtime::Runtime::new().map_err(|err| format!("No se pudo crear runtime: {err}"))?;
+    rt.block_on(provider.list_models())
+}
+
 // ==================== CHAT ====================
 
 #[tauri::command]
@@ -1953,6 +1976,7 @@ pub fn run() {
             get_llm_config,
             set_llm_config,
             test_llm_connection,
+            list_llm_models,
             chat_message,
             start_session,
             generate_question,

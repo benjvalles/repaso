@@ -44,6 +44,8 @@ class AppState {
     provider: "ollama", model: "llama3", base_url: "http://localhost:11434", api_key: "",
   })
   testResult = $state("")
+  llmModels = $state<string[]>([])
+  llmModelsError = $state("")
   resetPhrase = $state("")
   showReset = $state(false)
   sessionHistory = $state<Session[]>([])
@@ -430,6 +432,23 @@ class AppState {
         this.testResult = await invoke<string>("test_llm_connection", { request: this.llmForm })
       } catch (err) {
         this.error = msg(err)
+      }
+    })
+  }
+
+  /**
+   * Carga los modelos disponibles en el proveedor LLM segun la configuracion
+   * actual del formulario (sin guardarla). Al vaciarse la lista se muestra el
+   * campo de texto libre.
+   */
+  loadLLMModels = async () => {
+    this.llmModels = []
+    this.llmModelsError = ""
+    await this.withServerWait(async () => {
+      try {
+        this.llmModels = await invoke<string[]>("list_llm_models", { request: this.llmForm })
+      } catch (err) {
+        this.llmModelsError = msg(err)
       }
     })
   }
