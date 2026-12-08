@@ -85,8 +85,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] Hay tests Rust para los bonus de 60, 30 y el rechazo con 5 aciertos.
 - [x] `get_parental_config`, `set_parental_config` y `reset_parental_time` exigen Zona
       adulta desbloqueada.
-- [ ] La deteccion de ajustes restringidos es real. Pendiente: se infiere desde la
-      accesibilidad.
+- [x] La deteccion de ajustes restringidos lee el app-op en Android 13 y usa la
+      accesibilidad como aproximacion en Android 14+.
 - [x] El overlay se retira inmediatamente al reiniciar el tiempo o al conceder un bonus.
 
 ## Reglas de negocio
@@ -173,8 +173,10 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 2. El panel consulta `get_parental_permissions`.
 3. Los pasos obligatorios son accesibilidad y overlay.
 4. El acceso de uso es opcional y recomendado.
-5. Ajustes restringidos es un paso informativo para Android 13+; se considera resuelto
-   si Android es anterior a 13 o si la accesibilidad ya esta activa.
+5. Ajustes restringidos es un paso informativo para Android 13+; se lee el app-op
+   `android:access_restricted_settings` del paquete y se considera resuelto si el modo
+   es `allow` (o el predeterminado). En Android 14+ el op no es legible por la app y
+   se da por resuelto si la accesibilidad ya esta activa.
 6. Cada boton llama a `open_parental_settings` con `accessibility`, `overlay`, `usage` o
    `restricted`.
 7. El panel refresca permisos cada 2 segundos mientras esta visible, al recuperar foco
@@ -298,7 +300,7 @@ El puente usa una conexion SQLite propia y estatica. La ruta es
 ### Archivos
 
 - `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/ParentalBlockService.kt`
-- `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/ParentalBridge.java`
+- `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/ParentalBridge.kt`
 - `src-tauri/gen/android/app/src/main/java/es/benjamin/mates/MainActivity.kt`
 - `src-tauri/gen/android/app/src/main/AndroidManifest.xml`
 - `src-tauri/gen/android/app/src/main/res/xml/accessibility_service_config.xml`
@@ -386,8 +388,10 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - Accesibilidad: `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES`.
 - Overlay: `Settings.canDrawOverlays`.
 - Acceso de uso: `AppOpsManager` con `OPSTR_GET_USAGE_STATS`.
-- Ajustes restringidos: se considera resuelto si Android es anterior a 13 o si la
-  accesibilidad ya esta activa. No hay comprobacion directa.
+- Ajustes restringidos: app-op `android:access_restricted_settings` del paquete con
+  `checkOpNoThrow`; `MODE_ALLOWED` o `MODE_DEFAULT` cuenta como resuelto. En Android
+  anterior a 13 no aplica y se da por resuelto. En Android 14+ el op declara
+  `restrictRead`, la lectura lanza `SecurityException` y se vuelve a la accesibilidad.
 - `openSettings`:
   - `accessibility`: `ACTION_ACCESSIBILITY_DETAILS_SETTINGS` con componente y fallback
     a `ACTION_ACCESSIBILITY_SETTINGS`.
@@ -463,8 +467,8 @@ No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
 
 ## Limitaciones conocidas
 
-1. El permiso de ajustes restringidos no se comprueba de verdad; se infiere desde la
-   accesibilidad.
+1. En Android 14+ el app-op de ajustes restringidos no es legible por la app
+   (`restrictRead`); se infiere desde la accesibilidad.
 2. No hay una vista o rol de padre dedicado en otro dispositivo; solo se sincronizan las
    claves.
 3. Los comandos de configuracion y estado existen tambien en escritorio.
@@ -508,4 +512,4 @@ No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
 - [x] La vista del niño refresca el estado al volver a la app.
 - [x] El bonus y el log se escriben en una transaccion.
 - [x] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
-- [ ] Deteccion real de ajustes restringidos.
+- [x] Deteccion de ajustes restringidos (app-op en Android 13, accesibilidad en 14+).
