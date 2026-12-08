@@ -404,6 +404,10 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 ### Ciclo de vida
 
 - `MainActivity` inicializa el puente y guarda la activity actual.
+- `MainActivity.onBackPressed` manda la tarea a segundo plano con `moveTaskToBack(true)`.
+  Destruir la actividad con atras provoca un abort nativo
+  (`FORTIFY: pthread_mutex_lock called on a destroyed mutex`), reinicia el proceso y deja
+  sin medir los segundos que tarda el servicio en reconectarse.
 - `ParentalBlockService.onCreate` y `onServiceConnected` inicializan el puente.
 - `onDestroy` quita el overlay y cancela el ticker.
 - `proguard-rules.pro` conserva `ParentalBridge` y `ParentalBlockService`.
