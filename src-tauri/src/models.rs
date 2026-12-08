@@ -233,6 +233,8 @@ pub struct SessionSummary {
     pub total_time_secs: u32,
     /// Indica si el nivel del perfil subio tras esta sesion (solo fin de sesion).
     pub level_up: bool,
+    /// Minutos de bonus parental concedidos por esta sesion (0 si no hubo).
+    pub bonus_minutes: u64,
 }
 
 /// Respuesta al iniciar una sesion, con el ID y la primera pregunta.

@@ -23,6 +23,12 @@
     <h2>¡Buen trabajo, {childName}!</h2>
   </div>
 
+  {#if sessionSummary.bonus_minutes > 0}
+    <div class="bonus-banner">
+      <p>¡Has ganado {sessionSummary.bonus_minutes} minutos de tiempo extra!</p>
+    </div>
+  {/if}
+
   {#if sessionSummary.level_up}
     <div class="level-up-banner">
       <p>¡Has subido de nivel! Tu esfuerzo esta dando frutos, {childName}.</p>
@@ -89,6 +95,22 @@
     border: 2px solid #2d7a3a;
     text-align: center;
     margin-bottom: 8px;
+  }
+
+  .bonus-banner {
+    padding: 18px 20px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #fdf0d5, #e6f7ea);
+    border: 2px solid #b7791f;
+    text-align: center;
+    margin-bottom: 8px;
+  }
+
+  .bonus-banner p {
+    margin: 0;
+    font-weight: 800;
+    font-size: 1.1rem;
+    color: #975a16;
   }
 
   .level-up-banner p {

@@ -815,6 +815,15 @@ fn end_session(session_id: String, state: State<'_, AppState>) -> Result<Session
         level_up = promote_level_if_ready(&db, &profile, &session_id, accuracy_pct)?;
     }
 
+    // Bonus parental concedido por esta sesion (0 si no hubo).
+    let bonus_minutes: u64 = db
+        .query_row(
+            "SELECT minutes FROM parental_bonus_log WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+
     Ok(SessionSummary {
         session,
         questions,
@@ -825,6 +834,7 @@ fn end_session(session_id: String, state: State<'_, AppState>) -> Result<Session
         avg_time_per_question: avg_time,
         total_time_secs: total_time,
         level_up,
+        bonus_minutes,
     })
 }
 
@@ -1048,6 +1058,15 @@ fn get_session_summary(session_id: String, state: State<'_, AppState>) -> Result
         }
     }
 
+    // Bonus parental concedido por esta sesion (0 si no hubo).
+    let bonus_minutes: u64 = db
+        .query_row(
+            "SELECT minutes FROM parental_bonus_log WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+
     Ok(SessionSummary {
         session,
         questions,
@@ -1058,6 +1077,7 @@ fn get_session_summary(session_id: String, state: State<'_, AppState>) -> Result
         avg_time_per_question: avg_time,
         total_time_secs: total_time,
         level_up: false,
+        bonus_minutes,
     })
 }
 

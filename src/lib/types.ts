@@ -101,6 +101,7 @@ type SessionSummary = {
   avg_time_per_question: number
   total_time_secs: number
   level_up: boolean
+  bonus_minutes: number
 }
 
 type DashboardStats = {

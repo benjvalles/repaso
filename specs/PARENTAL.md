@@ -156,7 +156,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
    el bonus.
 5. El bonus se suma a `parental_state_bonus_seconds`.
 6. Se inserta una fila en `parental_bonus_log`.
-7. El niño vuelve a la zona infantil y el estado se refresca al cambiar de vista.
+7. `SessionSummary.bonus_minutes` lee los minutos de esa fila y el resumen de sesion
+   muestra el aviso de tiempo extra.
+8. El niño vuelve a la zona infantil y el estado se refresca al cambiar de vista.
 
 ### Reset manual
 
@@ -441,6 +443,8 @@ pagina.
   muestra "Tiempo agotado" y un aviso para responder 10 preguntas y acertar mas de 5.
 - `App.svelte` recarga el estado al entrar en `child_select` o `child_session`, al
   recuperar el foco y al volver a la app con `visibilitychange`.
+- `ChildSummaryView` muestra un banner de bonus cuando `SessionSummary.bonus_minutes` es
+  mayor que 0.
 - No hay polling ni cuenta atras.
 
 ## Sincronizacion
