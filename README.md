@@ -296,8 +296,9 @@ Funcionamiento:
 
 - El servicio de accesibilidad mide el uso de las apps bloqueadas y muestra el overlay de bloqueo cuando se agota el tiempo.
 - Mates, las llamadas y el teclado no se bloquean ni consumen tiempo. El launcher se bloquea pero no consume.
-- El bonus es de 60 minutos si el tiempo estaba agotado o 30 minutos si no. Caduca al final del día.
-- El botón "Reiniciar tiempo de hoy" de la zona adulta pone el consumo a cero.
+- El bonus es de 60 minutos si el tiempo estaba agotado o 30 minutos si no. Caduca al final del día o al reiniciar el tiempo.
+- El toggle y el límite diario se aplican al pulsar Guardar.
+- El botón "Reiniciar tiempo de hoy" de la zona adulta pone a cero el consumo y el bonus.
 
 Permisos necesarios en el dispositivo:
 

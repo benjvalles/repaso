@@ -127,7 +127,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 8. **Bonus**: solo se concede al terminar una sesión de exactamente 10 preguntas con
    `correct_count > 5` y control activo. Si `blocked` era true, suma 60 minutos; si no,
    30 minutos.
-9. **Bonus acumulable**: no hay tope diario. El bonus caduca con el reset diario.
+9. **Bonus acumulable**: no hay tope diario. El bonus caduca con el reset diario y con
+   el reset manual.
 10. **Reset manual**: `reset_parental_time` pone `used_seconds` y `bonus_seconds` a 0.
     El tiempo restante vuelve al limite diario. El log de bonus se conserva para no
     repetir la misma sesion.
@@ -316,7 +317,8 @@ struct ParentalPermissions {
 | `get_parental_permissions` | `() -> Result<ParentalPermissions, String>` | No |
 | `open_parental_settings` | `(kind: String) -> Result<(), String>` | No |
 
-- `set_parental_config` valida `5..=1440`.
+- `set_parental_config` valida `5..=1440` solo al activar. Al desactivar conserva el
+  ultimo limite valido, guarda `enabled=false` y retira el overlay.
 - `open_parental_settings` acepta `accessibility`, `overlay`, `usage` y `restricted`.
 - En escritorio, `get_parental_permissions` devuelve todo `false` y
   `open_parental_settings` devuelve error.
@@ -418,8 +420,8 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - Los eventos de `TYPE_WINDOW_STATE_CHANGED` del paquete propio se ignoran: el paso a
   primer plano lo decide el ciclo de vida de la actividad, no el evento del overlay.
 - Al abrir Mates desde el overlay, se suprime el overlay durante 4 segundos.
-- `reset_parental_time` y un bonus concedido llaman a `hideOverlayNow` por JNI para
-  retirar el overlay sin esperar al ticker.
+- `reset_parental_time`, `set_parental_config` con `enabled=false` y un bonus concedido
+  llaman a `hideOverlayNow` por JNI para retirar el overlay sin esperar al ticker.
 - La conexion del puente JNI y la de la app usan el journal por defecto de SQLite con
   `busy_timeout` de 3 segundos; el servicio no escribe en cada evento.
 
@@ -582,7 +584,8 @@ No hay tests de allowlist, permisos, comandos ni UI.
 - [x] El teclado pausa el consumo mientras esta visible.
 - [x] La sesion bloqueada muestra el aviso de las 10 preguntas.
 - [x] `reset_local_data` borra `parental_bonus_log`.
-- [x] El overlay se retira de inmediato al reiniciar el tiempo o conceder un bonus.
+- [x] El overlay se retira de inmediato al reiniciar el tiempo, al desactivar el control
+      o al conceder un bonus.
 - [x] La vista del niño refresca el estado al volver a la app.
 - [x] El bonus y el log se escriben en una transaccion.
 - [x] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
