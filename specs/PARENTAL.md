@@ -36,8 +36,10 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 ## Funcionalidad
 
 1. El adulto puede **activar o desactivar** el control parental desde la Zona adulta.
+   El cambio se aplica al pulsar Guardar.
 2. El adulto puede configurar un **limite diario en minutos**, con presets de 30, 45 y
-   60 minutos y un campo personalizado.
+   60 minutos y un campo personalizado. El toggle y el limite se aplican al pulsar
+   Guardar. Al desactivar el control se conserva el ultimo limite valido.
 3. El sistema mide el uso de las apps no permitidas mientras el control esta activo.
 4. Al llegar a cero, se muestra un **overlay de bloqueo** sobre las apps bloqueadas.
 5. El niño puede abrir Mates desde el overlay y responder una **sesion de aprobacion**
@@ -47,7 +49,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 7. El bonus se acumula y **no tiene tope diario**.
 8. Al cambiar el dia parental (a las 06:00 hora local), el consumo y el bonus se
    reinician de forma perezosa.
-9. El adulto puede **reiniciar el consumo de hoy** desde el panel adulto.
+9. El adulto puede **reiniciar el tiempo de hoy** (consumo y bonus) desde el panel
+   adulto.
 10. La pestaña muestra el **estado de los permisos** de accesibilidad, overlay, acceso
     de uso y ajustes restringidos, con botones para abrir cada ajuste.
 11. La zona infantil muestra el tiempo restante y, si esta agotado, un aviso para
@@ -63,6 +66,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] Existe una pestaña "Control parental" en la Zona adulta.
 - [x] La pestaña solo se renderiza en Android (`isAndroid`).
 - [x] El panel adulto tiene un toggle de activacion.
+- [x] El toggle y el limite se aplican al pulsar Guardar.
+- [x] Desactivar el control retira el overlay y oculta el aviso de tiempo agotado.
 - [x] El limite diario admite 30, 45, 60 y un valor personalizado entre 5 y 1440.
 - [x] El panel muestra restante, consumido, bonus, limite y estado
       desactivado/activo/agotado.
@@ -70,6 +75,7 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
       ajustes restringidos.
 - [x] El asistente abre el ajuste correspondiente y se refresca al volver a la app.
 - [x] Existe un boton "Reiniciar tiempo de hoy".
+- [x] El reinicio borra consumo y bonus; el restante vuelve al limite diario.
 - [x] La zona infantil muestra el tiempo restante en la seleccion de perfil.
 - [x] La cabecera de sesion muestra el tiempo restante o "Tiempo agotado".
 - [x] El servicio de accesibilidad mide el uso de apps no permitidas.
@@ -122,8 +128,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
    `correct_count > 5` y control activo. Si `blocked` era true, suma 60 minutos; si no,
    30 minutos.
 9. **Bonus acumulable**: no hay tope diario. El bonus caduca con el reset diario.
-10. **Reset manual**: `reset_parental_time` pone `used_seconds` a 0, pero conserva el
-    bonus.
+10. **Reset manual**: `reset_parental_time` pone `used_seconds` y `bonus_seconds` a 0.
+    El tiempo restante vuelve al limite diario. El log de bonus se conserva para no
+    repetir la misma sesion.
 11. **Guarda adulta**: `get_parental_config`, `set_parental_config` y
     `reset_parental_time` requieren la Zona adulta desbloqueada. `get_parental_status`
     y `get_parental_permissions` no la requieren; el estado es necesario para la vista
@@ -139,6 +146,10 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
     en `ParentalBridge.init`. Para permitir otra app propia basta con llamar a
     `ParentalBridge.allowForegroundPackage(packageName)`; no hay que tocar el
     servicio.
+15. **Activacion y validacion**: el toggle y el limite se aplican al pulsar Guardar.
+    El limite solo se valida al activar el control. Al desactivarlo, un limite fuera
+    de rango conserva el ultimo valor valido y el guardado se completa. Desactivar
+    tambien retira el overlay de inmediato en Android.
 
 ## Flujos
 
@@ -151,6 +162,17 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 5. El backend guarda `parental_enabled` y `parental_daily_limit_minutes`.
 6. Si hay sesion de nube verificada, el frontend ejecuta `sync_all_data`.
 7. Se recarga el panel parental.
+
+### Desactivacion
+
+1. El adulto desmarca el toggle "Activar control parental" y pulsa Guardar.
+2. El frontend ejecuta `set_parental_config` con `enabled=false` y conserva el
+   limite actual.
+3. `set_parental_config` guarda `parental_enabled` y retira el overlay por JNI.
+4. El frontend recarga el estado antes de sincronizar, de modo que `blocked` pasa a
+   false aunque el tiempo estuviera agotado.
+5. La zona infantil deja de mostrar el aviso de tiempo agotado.
+6. Si hay sesion de nube verificada, el frontend ejecuta `sync_all_data`.
 
 ### Consumo y bloqueo
 
@@ -182,8 +204,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 ### Reset manual
 
 1. El adulto pulsa "Reiniciar tiempo de hoy".
-2. `reset_parental_time` pone `used_seconds` a 0.
-3. El bonus se conserva.
+2. `reset_parental_time` pone `used_seconds` y `bonus_seconds` a 0.
+3. El tiempo restante vuelve al limite diario.
 4. `reset_parental_time` llama a `parental_android::hide_overlay`, que invoca
    `ParentalBridge.hideOverlayNow` por JNI y retira el overlay de inmediato.
 5. Si hay sesion de nube verificada, el frontend ejecuta `sync_all_data`.
@@ -382,8 +404,10 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
   `onActivityPaused` mantienen un contador por paquete, de modo que cualquier actividad
   nueva queda cubierta sin tocar el servicio.
 - Mientras haya una app propia permitida en primer plano, `tick` y `handleEvent` fuerzan
-  `currentPackage` al paquete propio, actualizan `lastTick`, ocultan el overlay y no
-  evaluan ni suman consumo. `evaluate` y `flushUsage` aplican la misma comprobación.
+  `currentPackage` al paquete propio, actualizan `lastTick`, refrescan el estado
+  cacheado, ocultan el overlay y no evaluan ni suman consumo. `onForegroundPackage` y
+  `onBackgroundPackage` tambien refrescan el estado. `evaluate` y `flushUsage` aplican
+  la misma comprobación.
 - `onForegroundPackage` vacia el consumo pendiente del paquete anterior, fija el paquete
   propio y oculta el overlay. `onBackgroundPackage` limpia el paquete actual para que el
   siguiente tick o evento mida la app que este delante.
@@ -462,7 +486,7 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 
 - Asistente de permisos con 4 pasos y estados "Concedido", "Pendiente", "Opcional" y
   "Revisar". "Ajustes restringidos" aparece primero para Android 13+.
-- Toggle de activacion.
+- Toggle de activacion. El toggle y el limite se aplican al pulsar Guardar.
 - Campo numerico con `min=5` y `max=1440`.
 - Presets 30, 45 y 60.
 - Boton Guardar.
@@ -506,8 +530,11 @@ lugar de vaciar la tarjeta.
 - `no_concede_bonus_dos_veces_para_la_misma_sesion`.
 - `reinicia_consumo_y_bonus_al_cambiar_el_dia_parental`.
 - `mantiene_el_estado_mientras_dure_el_mismo_dia_parental`.
+- `desactivar_quita_el_bloqueo_aunque_el_tiempo_este_agotado`.
+- `no_suma_consumo_si_el_control_esta_desactivado`.
+- `reiniciar_tiempo_borra_consumo_y_bonus`.
 
-No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
+No hay tests de allowlist, permisos, comandos ni UI.
 
 ## Limitaciones conocidas
 
@@ -560,3 +587,4 @@ No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
 - [x] El bonus y el log se escriben en una transaccion.
 - [x] Pruebas manuales de bloqueo, permisos y sincronizacion en dispositivo real.
 - [x] Deteccion de ajustes restringidos (app-op en Android 13, accesibilidad en 14+).
+- [x] Desactivar el control retira el overlay y oculta el aviso de tiempo agotado.

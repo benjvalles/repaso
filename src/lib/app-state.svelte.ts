@@ -64,6 +64,8 @@ class AppState {
   parentalStatus = $state<ParentalStatus | null>(null)
   parentalPermissions = $state<ParentalPermissions>({ android: false, accessibility: false, overlay: false, usage: false, restricted: false })
   parentalForm = $state({ enabled: false, daily_limit_minutes: 60 })
+  // Invalida cargas parentales antiguas cuando hay un guardado en curso.
+  parentalLoadSeq = 0
 
   // =========== DASHBOARD STATE ===========
   dashboardProfileId = $state("")
@@ -212,6 +214,9 @@ class AppState {
   lockAdult = async () => {
     await this.run(async () => {
       await invoke("lock_adult_area")
+      if (this.isAndroid) {
+        await this.loadParentalStatus()
+      }
       this.view = "child_select"
     })
   }
@@ -498,11 +503,13 @@ class AppState {
    * Carga la configuracion, el estado y los permisos del control parental.
    */
   loadParental = async () => {
+    const seq = ++this.parentalLoadSeq
     const [config, status, permissions] = await Promise.allSettled([
       invoke<ParentalConfig>("get_parental_config"),
       invoke<ParentalStatus>("get_parental_status"),
       invoke<ParentalPermissions>("get_parental_permissions"),
     ])
+    if (seq !== this.parentalLoadSeq) return
     if (config.status === "fulfilled") {
       this.parentalConfig = config.value
       this.parentalForm = {
@@ -548,27 +555,42 @@ class AppState {
   }
 
   /**
+   * Devuelve el limite del formulario o el ultimo guardado si el campo no es numerico.
+   */
+  validParentalLimit = () => {
+    const limit = Number(this.parentalForm.daily_limit_minutes)
+    return Number.isFinite(limit) ? limit : this.parentalConfig.daily_limit_minutes
+  }
+
+  /**
    * Guarda la configuracion parental desde el formulario adulto.
-   * Sincroniza con la nube si hay sesion activa.
+   * Recarga el estado antes de sincronizar con la nube.
    * @param e - Evento del formulario
    */
   saveParentalConfig = async (e: Event) => {
     e.preventDefault()
     await this.run(async () => {
+      this.parentalLoadSeq++
       this.parentalConfig = await invoke<ParentalConfig>("set_parental_config", {
         request: {
           enabled: this.parentalForm.enabled,
-          daily_limit_minutes: Number(this.parentalForm.daily_limit_minutes),
+          daily_limit_minutes: this.validParentalLimit(),
         },
       })
+      this.parentalForm.enabled = this.parentalConfig.enabled
+      this.parentalForm.daily_limit_minutes = this.parentalConfig.daily_limit_minutes
       this.notice = this.parentalConfig.enabled ? "Control parental activado" : "Control parental desactivado"
+      await this.loadParental()
       if (this.cloudStatus.connected && this.cloudStatus.email_verified) {
-        const result = await invoke<SyncResult>("sync_all_data")
-        if (result.errors.length > 0) {
-          this.notice += ` Errores: ${result.errors.join(", ")}`
+        try {
+          const result = await invoke<SyncResult>("sync_all_data")
+          if (result.errors.length > 0) {
+            this.notice += ` Errores: ${result.errors.join(", ")}`
+          }
+        } catch (err) {
+          this.notice += ` No se pudo sincronizar: ${msg(err)}`
         }
       }
-      await this.loadParental()
     })
   }
 
@@ -580,9 +602,13 @@ class AppState {
       this.parentalStatus = await invoke<ParentalStatus>("reset_parental_time")
       this.notice = "Tiempo parental reiniciado"
       if (this.cloudStatus.connected && this.cloudStatus.email_verified) {
-        const result = await invoke<SyncResult>("sync_all_data")
-        if (result.errors.length > 0) {
-          this.notice += ` Errores: ${result.errors.join(", ")}`
+        try {
+          const result = await invoke<SyncResult>("sync_all_data")
+          if (result.errors.length > 0) {
+            this.notice += ` Errores: ${result.errors.join(", ")}`
+          }
+        } catch (err) {
+          this.notice += ` No se pudo sincronizar: ${msg(err)}`
         }
       }
     })

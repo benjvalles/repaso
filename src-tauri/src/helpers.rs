@@ -424,7 +424,7 @@ pub fn add_parental_usage_seconds(db: &Connection, seconds: u64) -> Result<(), S
     set_setting(db, PARENTAL_USED_KEY, &used.to_string())
 }
 
-/// Reinicia el consumo parental del dia actual sin tocar el bonus.
+/// Reinicia el tiempo parental del dia actual: consumo y bonus.
 ///
 /// # Argumentos
 ///
@@ -432,11 +432,12 @@ pub fn add_parental_usage_seconds(db: &Connection, seconds: u64) -> Result<(), S
 ///
 /// # Retorna
 ///
-/// * `Ok(())` si se reinicio el consumo.
+/// * `Ok(())` si se reiniciaron consumo y bonus.
 /// * `Err(String)` si fallo la consulta.
-pub fn reset_parental_usage_today(db: &Connection) -> Result<(), String> {
+pub fn reset_parental_time_today(db: &Connection) -> Result<(), String> {
     ensure_parental_today(db)?;
-    set_setting(db, PARENTAL_USED_KEY, "0")
+    set_setting(db, PARENTAL_USED_KEY, "0")?;
+    set_setting(db, PARENTAL_BONUS_KEY, "0")
 }
 
 /// Concede el bonus parental si la sesion se completo con mas de 5 aciertos.
@@ -1391,6 +1392,41 @@ mod parental_tests {
         assert_eq!(second, None);
         let status = load_parental_status(&db).unwrap();
         assert_eq!(status.bonus_seconds, 1800);
+    }
+
+    #[test]
+    fn desactivar_quita_el_bloqueo_aunque_el_tiempo_este_agotado() {
+        let db = parental_db(3600);
+        set_setting(&db, PARENTAL_ENABLED_KEY, "false").expect("enabled");
+
+        let status = load_parental_status(&db).unwrap();
+
+        assert!(!status.enabled);
+        assert!(!status.blocked);
+    }
+
+    #[test]
+    fn no_suma_consumo_si_el_control_esta_desactivado() {
+        let db = parental_db(0);
+        set_setting(&db, PARENTAL_ENABLED_KEY, "false").expect("enabled");
+
+        add_parental_usage_seconds(&db, 120).unwrap();
+
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.used_seconds, 0);
+    }
+
+    #[test]
+    fn reiniciar_tiempo_borra_consumo_y_bonus() {
+        let db = parental_db(1800);
+        set_setting(&db, PARENTAL_BONUS_KEY, "3600").expect("bonus");
+
+        reset_parental_time_today(&db).unwrap();
+
+        let status = load_parental_status(&db).unwrap();
+        assert_eq!(status.used_seconds, 0);
+        assert_eq!(status.bonus_seconds, 0);
+        assert_eq!(status.remaining_seconds, 3600);
     }
 
     /// Devuelve el dia parental anterior al actual.

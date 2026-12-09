@@ -1695,6 +1695,9 @@ fn get_parental_config(state: State<'_, AppState>) -> Result<ParentalConfig, Str
 #[tauri::command]
 /// Guarda la configuracion del control parental. Requiere la zona adulta desbloqueada.
 ///
+/// El limite solo se valida al activar el control. Al desactivarlo se conserva el
+/// ultimo limite valido y se retira el overlay de inmediato en Android.
+///
 /// # Parámetros
 /// - `request`: Estado del control y limite diario en minutos.
 /// - `state`: Contexto de estado compartido `AppState`.
@@ -1703,14 +1706,27 @@ fn get_parental_config(state: State<'_, AppState>) -> Result<ParentalConfig, Str
 /// La configuracion guardada.
 fn set_parental_config(request: SetParentalConfigRequest, state: State<'_, AppState>) -> Result<ParentalConfig, String> {
     require_adult_unlocked(&state)?;
-    if !(5..=1440).contains(&request.daily_limit_minutes) {
-        return Err("El limite diario debe estar entre 5 y 1440 minutos".to_string());
+    let config = {
+        let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+        let current = load_parental_config(&db)?;
+        let daily_limit_minutes = if (5..=1440).contains(&request.daily_limit_minutes) {
+            request.daily_limit_minutes
+        } else if request.enabled {
+            return Err("El limite diario debe estar entre 5 y 1440 minutos".to_string());
+        } else {
+            // Al desactivar el control se conserva el ultimo limite valido.
+            current.daily_limit_minutes
+        };
+        set_setting(&db, PARENTAL_ENABLED_KEY, if request.enabled { "true" } else { "false" })?;
+        set_setting(&db, PARENTAL_LIMIT_KEY, &daily_limit_minutes.to_string())?;
+        ensure_parental_today(&db)?;
+        load_parental_config(&db)?
+    };
+    #[cfg(target_os = "android")]
+    if !request.enabled {
+        let _ = parental_android::hide_overlay();
     }
-    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
-    set_setting(&db, PARENTAL_ENABLED_KEY, if request.enabled { "true" } else { "false" })?;
-    set_setting(&db, PARENTAL_LIMIT_KEY, &request.daily_limit_minutes.to_string())?;
-    ensure_parental_today(&db)?;
-    load_parental_config(&db)
+    Ok(config)
 }
 
 #[tauri::command]
@@ -1727,7 +1743,7 @@ fn get_parental_status(state: State<'_, AppState>) -> Result<ParentalStatus, Str
 }
 
 #[tauri::command]
-/// Reinicia el consumo parental de hoy. Requiere la zona adulta desbloqueada.
+/// Reinicia el tiempo parental de hoy: consumo y bonus. Requiere la zona adulta desbloqueada.
 ///
 /// # Parámetros
 /// - `state`: Contexto de estado compartido `AppState`.
@@ -1737,7 +1753,7 @@ fn get_parental_status(state: State<'_, AppState>) -> Result<ParentalStatus, Str
 fn reset_parental_time(state: State<'_, AppState>) -> Result<ParentalStatus, String> {
     require_adult_unlocked(&state)?;
     let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
-    reset_parental_usage_today(&db)?;
+    reset_parental_time_today(&db)?;
     #[cfg(target_os = "android")]
     {
         let _ = parental_android::hide_overlay();

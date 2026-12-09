@@ -131,6 +131,7 @@ class ParentalBlockService : AccessibilityService() {
                 currentPackage = ownForeground
             }
             lastTick = System.currentTimeMillis()
+            refreshState()
             hideOverlay()
             return
         }
@@ -140,6 +141,7 @@ class ParentalBlockService : AccessibilityService() {
                 flushUsage()
                 imeVisible = true
                 lastTick = System.currentTimeMillis()
+                refreshState()
                 evaluate()
             }
             return
@@ -212,6 +214,7 @@ class ParentalBlockService : AccessibilityService() {
                 currentPackage = ownForeground
             }
             lastTick = now
+            refreshState()
             hideOverlay()
             return
         }
@@ -338,6 +341,7 @@ class ParentalBlockService : AccessibilityService() {
             flushUsage()
             currentPackage = packageName
             lastTick = System.currentTimeMillis()
+            refreshState()
             hideOverlay()
         }
     }
@@ -352,6 +356,7 @@ class ParentalBlockService : AccessibilityService() {
             if (currentPackage != packageName) return@post
             currentPackage = null
             lastTick = System.currentTimeMillis()
+            refreshState()
             hideOverlay()
         }
     }

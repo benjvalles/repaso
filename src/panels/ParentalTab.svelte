@@ -111,7 +111,7 @@
       </div>
     </div>
 
-    <p class="hint">Despues de cambiar un permiso, vuelve a Mates. El estado se actualiza automaticamente.</p>
+    <p class="hint">Después de cambiar un permiso, vuelve a Mates. El estado se actualiza automáticamente.</p>
   </section>
 
   <form class="card stack" onsubmit={(e) => appState.saveParentalConfig(e)}>
@@ -141,6 +141,8 @@
       <button type="submit">Guardar</button>
       <button class="secondary" type="button" onclick={() => appState.resetParentalTime()}>Reiniciar tiempo de hoy</button>
     </div>
+
+    <p class="hint">El control y el límite se aplican al pulsar Guardar.</p>
   </form>
 
   {#if status}
