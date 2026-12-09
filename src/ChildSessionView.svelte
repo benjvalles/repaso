@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { CurrentQuestion, SubmitAnswerResponse, ExplanationResponse } from "./lib/types"
+  import type { CurrentQuestion, SubmitAnswerResponse, ExplanationResponse, ParentalStatus } from "./lib/types"
+  import { formatTime } from "./lib/helpers"
 
   let studentAnswer = $state("")
   let answerInput: HTMLTextAreaElement | undefined = $state(undefined)
@@ -23,6 +24,7 @@
     explanationData = null as ExplanationResponse | null,
     isLoadingExplanation = false,
     isSubmitting = false,
+    parentalStatus = null as ParentalStatus | null,
     onSubmit = (_answer: string) => {},
     onLoadExplanation = () => {},
     onNextQuestion = () => {},
@@ -34,6 +36,7 @@
     explanationData: ExplanationResponse | null
     isLoadingExplanation: boolean
     isSubmitting: boolean
+    parentalStatus: ParentalStatus | null
     onSubmit: (answer: string) => void
     onLoadExplanation: () => void
     onNextQuestion: () => void
@@ -64,7 +67,18 @@
       <div class="progress-fill" style="width: {currentQuestion.question_number / currentQuestion.total_questions * 100}%"></div>
     </div>
     <span class="progress-text">{currentQuestion.question_number} / {currentQuestion.total_questions}</span>
+    {#if parentalStatus?.enabled}
+      <span class="parental-time" class:blocked={parentalStatus.blocked}>
+        {parentalStatus.blocked ? "Tiempo agotado" : `Quedan ${formatTime(parentalStatus.remaining_seconds)}`}
+      </span>
+    {/if}
   </div>
+
+  {#if parentalStatus?.enabled && parentalStatus.blocked}
+    <p class="parental-warning">
+      Tiempo agotado. Responde una sesión de 10 preguntas y acierta más de 5 para ganar tiempo extra.
+    </p>
+  {/if}
 
   <div class="question-card">
     <div class="question-meta">
@@ -128,6 +142,32 @@
 </section>
 
 <style>
+  .parental-time {
+    padding: 4px 10px;
+    border-radius: 10px;
+    background: #eef4f8;
+    color: #243044;
+    font-size: 0.8rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .parental-time.blocked {
+    background: #f6dfdf;
+    color: #983838;
+  }
+
+  .parental-warning {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid #f0c8c8;
+    border-radius: 12px;
+    background: #fdf1f1;
+    color: #983838;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
   .btn-spinner {
     display: inline-block;
     width: 14px;

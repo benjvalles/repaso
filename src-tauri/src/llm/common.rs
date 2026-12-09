@@ -208,6 +208,54 @@ pub async fn chat_request(
     Ok(json)
 }
 
+/// Realiza una peticion GET a un endpoint LLM y devuelve el JSON de la respuesta.
+///
+/// # Parámetros
+/// - `client`: Cliente HTTP reutilizable.
+/// - `url`: URL completa del endpoint.
+/// - `api_key`: API key (se envía como Bearer si no está vacía).
+/// - `extra_headers`: Headers adicionales de la peticion (p. ej. `x-opencode-session`).
+/// - `provider`: Nombre del proveedor para logs y errores.
+///
+/// # Retorna
+/// El JSON completo de la respuesta del servidor.
+pub async fn get_json(
+    client: &Client,
+    url: &str,
+    api_key: &str,
+    extra_headers: &[(String, String)],
+    provider: &str,
+) -> Result<serde_json::Value, String> {
+    let mut builder = client.get(url);
+    if !api_key.is_empty() {
+        builder = builder.header("Authorization", format!("Bearer {api_key}"));
+    }
+    for (name, value) in extra_headers {
+        builder = builder.header(name, value);
+    }
+    let response = builder.send().await
+        .map_err(|e| {
+            if e.is_timeout() {
+                format!("Tiempo de espera agotado al conectar con {provider}. Revisa tu conexion a internet o la configuracion del servidor.")
+            } else {
+                format!("Error de conexion: {e}")
+            }
+        })?;
+    if !response.status().is_success() {
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap_or_default();
+        return match status {
+            401 | 403 => {
+                let snippet: String = text.chars().take(300).collect();
+                Err(format!("API key invalida ({provider}): {snippet}"))
+            }
+            429 => Err(format!("Limite de peticiones alcanzado ({provider})")),
+            _ => Err(format!("{provider} error {status}: {text}")),
+        };
+    }
+    response.json().await.map_err(|e| format!("Error de parseo: {e}"))
+}
+
 /// Limpia la respuesta del LLM eliminando code blocks markdown y parsea el JSON.
 ///
 /// # Parámetros

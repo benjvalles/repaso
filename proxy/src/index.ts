@@ -59,9 +59,12 @@ export default {
       const userId = request.headers.get("X-User-Id")
       const isGet = request.method === "GET" || request.method === "HEAD"
       const isAccountsTable = url.pathname.includes(`/table/${TABLE_ACCOUNTS}/`)
+      const isAccountsRoot = new RegExp(
+        `^/baserow/database/rows/table/${TABLE_ACCOUNTS}/?$`
+      ).test(url.pathname)
 
-      if (isGet && isAccountsTable) {
-        // Permitir lecturas de la tabla de cuentas sin user_id (login/registro)
+      if ((isGet && isAccountsTable) || (request.method === "POST" && isAccountsRoot)) {
+        // Permitir login y creacion de cuentas sin user_id
       } else if (!userId) {
         return new Response("Unauthorized: missing X-User-Id", { status: 401 })
       } else {

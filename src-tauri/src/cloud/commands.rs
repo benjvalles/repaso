@@ -497,8 +497,6 @@ pub async fn verify_email_code(
         if code.trim() != stored.trim() {
             return Err("Codigo incorrecto".to_string());
         }
-        set_setting(&db, CLOUD_EMAIL_VERIFIED_KEY, "true")?;
-        set_setting(&db, CLOUD_VERIFICATION_CODE_KEY, "")?;
     }
 
     let user_id = {
@@ -522,6 +520,10 @@ pub async fn verify_email_code(
         }))
         .await
         .map_err(|e| format!("Error actualizando verificacion en Baserow: {e}"))?;
+
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    set_setting(&db, CLOUD_EMAIL_VERIFIED_KEY, "true")?;
+    set_setting(&db, CLOUD_VERIFICATION_CODE_KEY, "")?;
 
     Ok(())
 }
@@ -627,6 +629,7 @@ pub async fn delete_cloud_account(state: State<'_, AppState>) -> Result<(), Stri
     set_setting(&db, CLOUD_LAST_SYNC_KEY, "")?;
     set_setting(&db, CLOUD_VERIFICATION_CODE_KEY, "")?;
     set_setting(&db, CLOUD_EMAIL_VERIFIED_KEY, "")?;
+    set_setting(&db, CLOUD_AUTO_LOGIN_KEY, "false")?;
     drop(db);
 
     *state

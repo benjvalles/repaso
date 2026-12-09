@@ -10,6 +10,13 @@ pub use baserow::BaserowClient;
 
 use serde::{Deserialize, Serialize};
 
+/// Devuelve el primer shared secret de `SHARED_SECRETS`, sin espacios.
+///
+/// La lista puede contener varios secretos para rotacion; la app envia el primero.
+pub fn shared_secret() -> &'static str {
+    env!("SHARED_SECRETS").split(',').next().unwrap_or("").trim()
+}
+
 /// Sesion activa en la nube, con datos del usuario autenticado.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CloudSession {

@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">"Mates"</string>
     <string name="main_activity_title">"Mates"</string>
+    <string name="accessibility_service_label">"Control parental de Mates"</string>
+    <string name="accessibility_service_description">"Bloquea las apps cuando se agota el tiempo diario configurado en Mates. Mates y las llamadas siguen disponibles."</string>
+    <string name="parental_overlay_sad">"Cara triste"</string>
+    <string name="parental_overlay_title">"Se acabó el tiempo"</string>
+    <string name="parental_overlay_message">"Has usado todo el tiempo de hoy. Abre Mates y responde 10 preguntas para conseguir más tiempo. Necesitas acertar más de 5."</string>
+    <string name="parental_overlay_button">"Pedir más tiempo"</string>
 </resources>

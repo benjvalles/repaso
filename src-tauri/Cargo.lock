@@ -2142,13 +2142,14 @@ dependencies = [
 
 [[package]]
 name = "mates"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "argon2",
  "async-trait",
  "chrono",
  "derive_more 0.99.20",
+ "jni",
  "rand_core",
  "reqwest 0.11.27",
  "rusqlite",

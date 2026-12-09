@@ -52,31 +52,6 @@
           <button type="button" class="link" onclick={() => appState.resendVerificationCode()}>
             Reenviar código
           </button>
-          <div class="verification-actions">
-            <button type="button" class="secondary" onclick={() => showChangeEmail = !showChangeEmail}>
-              Cambiar email
-            </button>
-            <button type="button" class="secondary danger" onclick={() => appState.deleteCloudAccount()}>
-              Eliminar cuenta
-            </button>
-          </div>
-          {#if showChangeEmail}
-            <div class="change-email-row">
-              <input
-                type="email"
-                placeholder="Nuevo email"
-                bind:value={newEmail}
-                onkeydown={(e) => { if (e.key === "Enter") { appState.changeCloudEmail(newEmail); newEmail = ""; showChangeEmail = false } }}
-              />
-              <button
-                type="button"
-                onclick={() => { appState.changeCloudEmail(newEmail); newEmail = ""; showChangeEmail = false }}
-                disabled={!newEmail.includes('@')}
-              >
-                Guardar
-              </button>
-            </div>
-          {/if}
         </div>
       {:else}
         {#if cs.last_sync}
@@ -101,8 +76,35 @@
           <button type="button" onclick={() => appState.forceSyncFromCloud()}>
             Forzar desde nube
           </button>
-          <button type="button" class="secondary" onclick={() => appState.logoutCloudAccount()}>
-            Cerrar sesión
+        </div>
+      {/if}
+
+      <div class="form-actions cloud-account-actions">
+        <button type="button" class="secondary" onclick={() => showChangeEmail = !showChangeEmail}>
+          Cambiar email
+        </button>
+        <button type="button" class="secondary danger" onclick={() => appState.deleteCloudAccount()}>
+          Eliminar cuenta
+        </button>
+        <button type="button" class="secondary" onclick={() => appState.logoutCloudAccount()}>
+          Cerrar sesión
+        </button>
+      </div>
+
+      {#if showChangeEmail}
+        <div class="change-email-row">
+          <input
+            type="email"
+            placeholder="Nuevo email"
+            bind:value={newEmail}
+            onkeydown={(e) => { if (e.key === "Enter") { appState.changeCloudEmail(newEmail); newEmail = ""; showChangeEmail = false } }}
+          />
+          <button
+            type="button"
+            onclick={() => { appState.changeCloudEmail(newEmail); newEmail = ""; showChangeEmail = false }}
+            disabled={!newEmail.includes('@')}
+          >
+            Guardar
           </button>
         </div>
       {/if}
@@ -211,6 +213,10 @@
     flex-wrap: wrap;
   }
 
+  .cloud-account-actions {
+    margin-top: 0.75rem;
+  }
+
   .toggle-label {
     display: flex;
     align-items: center;
@@ -259,13 +265,6 @@
     text-align: center;
     font-size: 1.1rem;
     letter-spacing: 0.25rem;
-  }
-
-  .verification-actions {
-    display: flex;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-    flex-wrap: wrap;
   }
 
   .change-email-row {

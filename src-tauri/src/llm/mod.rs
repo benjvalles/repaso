@@ -124,4 +124,16 @@ impl LLMProviderEnum {
             Self::OpenAICompatible(p) => p.chat_completion(messages).await,
         }
     }
+
+    /// Lista los modelos disponibles en el proveedor configurado.
+    ///
+    /// # Retorna
+    /// Vector con los identificadores de modelo ordenados alfabeticamente.
+    pub async fn list_models(&self) -> Result<Vec<String>, String> {
+        match self {
+            Self::Ollama(p) => p.list_models().await,
+            Self::Gemini(p) => p.list_models().await,
+            Self::OpenAICompatible(p) => p.list_models().await,
+        }
+    }
 }

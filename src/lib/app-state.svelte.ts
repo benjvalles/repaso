@@ -6,6 +6,7 @@ import type {
   DashboardStats, ConceptStat, EvolutionPoint, ExportSessionRow,
   User, StudentGroup, TutorDashboard,
   Assignment, Report, CloudStatus, SyncResult,
+  ParentalConfig, ParentalStatus, ParentalPermissions,
 } from "./types"
 import { emptyProfileForm, emptyPrompts, subjectLabel, courseLabel, courseForAge, formatTime, msg } from "./helpers"
 
@@ -33,7 +34,7 @@ class AppState {
   isSubmitting = $state(false)
 
   // =========== ADULT PANEL STATE ===========
-  adultTab = $state<"profiles" | "llm" | "sessions" | "dashboard" | "cloud" | "professional">("profiles")
+  adultTab = $state<"profiles" | "llm" | "sessions" | "dashboard" | "cloud" | "professional" | "parental">("profiles")
   loginPin = $state("")
   promptSubject = $state<Subject>("mates")
   profileForm = $state<ProfileForm>({
@@ -43,6 +44,8 @@ class AppState {
     provider: "ollama", model: "llama3", base_url: "http://localhost:11434", api_key: "",
   })
   testResult = $state("")
+  llmModels = $state<string[]>([])
+  llmModelsError = $state("")
   resetPhrase = $state("")
   showReset = $state(false)
   sessionHistory = $state<Session[]>([])
@@ -54,6 +57,15 @@ class AppState {
 
   // =========== DELETED SESSIONS STATE ===========
   deletedSessions = $state<Session[]>([])
+
+  // =========== PARENTAL STATE ===========
+  isAndroid = typeof navigator !== "undefined" && navigator.userAgent.includes("Android")
+  parentalConfig = $state<ParentalConfig>({ enabled: false, daily_limit_minutes: 60, updated_at: "" })
+  parentalStatus = $state<ParentalStatus | null>(null)
+  parentalPermissions = $state<ParentalPermissions>({ android: false, accessibility: false, overlay: false, usage: false, restricted: false })
+  parentalForm = $state({ enabled: false, daily_limit_minutes: 60 })
+  // Invalida cargas parentales antiguas cuando hay un guardado en curso.
+  parentalLoadSeq = 0
 
   // =========== DASHBOARD STATE ===========
   dashboardProfileId = $state("")
@@ -154,7 +166,7 @@ class AppState {
         this.llmForm = { ...this.status.llm_config }
         if (!this.status.guardian_pin_set) {
           this.view = "setup_pin"
-        } else if (this.status.profiles.length === 0 && this.status.adult_unlocked) {
+        } else if (this.status.adult_unlocked) {
           this.view = "adult_panel"
         } else {
           this.view = "child_select"
@@ -202,6 +214,9 @@ class AppState {
   lockAdult = async () => {
     await this.run(async () => {
       await invoke("lock_adult_area")
+      if (this.isAndroid) {
+        await this.loadParentalStatus()
+      }
       this.view = "child_select"
     })
   }
@@ -426,6 +441,23 @@ class AppState {
     })
   }
 
+  /**
+   * Carga los modelos disponibles en el proveedor LLM segun la configuracion
+   * actual del formulario (sin guardarla). Al vaciarse la lista se muestra el
+   * campo de texto libre.
+   */
+  loadLLMModels = async () => {
+    this.llmModels = []
+    this.llmModelsError = ""
+    await this.withServerWait(async () => {
+      try {
+        this.llmModels = await invoke<string[]>("list_llm_models", { request: this.llmForm })
+      } catch (err) {
+        this.llmModelsError = msg(err)
+      }
+    })
+  }
+
   // =========== SESSIONS ===========
   /**
    * Carga el historial de sesiones del perfil seleccionado en `historyProfileId`.
@@ -464,6 +496,134 @@ class AppState {
    */
   closeSessionDetail = () => {
     this.detailSessionSummary = null
+  }
+
+  // =========== PARENTAL ===========
+  /**
+   * Carga la configuracion, el estado y los permisos del control parental.
+   */
+  loadParental = async () => {
+    const seq = ++this.parentalLoadSeq
+    const [config, status, permissions] = await Promise.allSettled([
+      invoke<ParentalConfig>("get_parental_config"),
+      invoke<ParentalStatus>("get_parental_status"),
+      invoke<ParentalPermissions>("get_parental_permissions"),
+    ])
+    if (seq !== this.parentalLoadSeq) return
+    if (config.status === "fulfilled") {
+      this.parentalConfig = config.value
+      this.parentalForm = {
+        enabled: this.parentalConfig.enabled,
+        daily_limit_minutes: this.parentalConfig.daily_limit_minutes,
+      }
+    } else {
+      console.error("No se pudo cargar la configuracion parental", config.reason)
+    }
+    if (status.status === "fulfilled") {
+      this.parentalStatus = status.value
+    } else {
+      console.error("No se pudo cargar el estado parental", status.reason)
+    }
+    if (permissions.status === "fulfilled") {
+      this.parentalPermissions = permissions.value
+    } else {
+      console.error("No se pudieron cargar los permisos parentales", permissions.reason)
+    }
+  }
+
+  /**
+   * Recarga solo el estado parental (tiempo restante y bloqueo).
+   * No hace polling: se llama al entrar o cambiar de pantalla.
+   */
+  loadParentalStatus = async () => {
+    try {
+      this.parentalStatus = await invoke<ParentalStatus>("get_parental_status")
+    } catch (err) {
+      console.error("No se pudo cargar el estado parental", err)
+    }
+  }
+
+  /**
+   * Recarga solo los permisos Android, sin tocar el formulario parental.
+   */
+  loadParentalPermissions = async () => {
+    try {
+      this.parentalPermissions = await invoke<ParentalPermissions>("get_parental_permissions")
+    } catch {
+      // sin puente nativo disponible
+    }
+  }
+
+  /**
+   * Devuelve el limite del formulario o el ultimo guardado si el campo no es numerico.
+   */
+  validParentalLimit = () => {
+    const limit = Number(this.parentalForm.daily_limit_minutes)
+    return Number.isFinite(limit) ? limit : this.parentalConfig.daily_limit_minutes
+  }
+
+  /**
+   * Guarda la configuracion parental desde el formulario adulto.
+   * Recarga el estado antes de sincronizar con la nube.
+   * @param e - Evento del formulario
+   */
+  saveParentalConfig = async (e: Event) => {
+    e.preventDefault()
+    await this.run(async () => {
+      this.parentalLoadSeq++
+      this.parentalConfig = await invoke<ParentalConfig>("set_parental_config", {
+        request: {
+          enabled: this.parentalForm.enabled,
+          daily_limit_minutes: this.validParentalLimit(),
+        },
+      })
+      this.parentalForm.enabled = this.parentalConfig.enabled
+      this.parentalForm.daily_limit_minutes = this.parentalConfig.daily_limit_minutes
+      this.notice = this.parentalConfig.enabled ? "Control parental activado" : "Control parental desactivado"
+      await this.loadParental()
+      if (this.cloudStatus.connected && this.cloudStatus.email_verified) {
+        try {
+          const result = await invoke<SyncResult>("sync_all_data")
+          if (result.errors.length > 0) {
+            this.notice += ` Errores: ${result.errors.join(", ")}`
+          }
+        } catch (err) {
+          this.notice += ` No se pudo sincronizar: ${msg(err)}`
+        }
+      }
+    })
+  }
+
+  /**
+   * Reinicia el consumo parental de hoy y quita el bloqueo.
+   */
+  resetParentalTime = async () => {
+    await this.run(async () => {
+      this.parentalStatus = await invoke<ParentalStatus>("reset_parental_time")
+      this.notice = "Tiempo parental reiniciado"
+      if (this.cloudStatus.connected && this.cloudStatus.email_verified) {
+        try {
+          const result = await invoke<SyncResult>("sync_all_data")
+          if (result.errors.length > 0) {
+            this.notice += ` Errores: ${result.errors.join(", ")}`
+          }
+        } catch (err) {
+          this.notice += ` No se pudo sincronizar: ${msg(err)}`
+        }
+      }
+    })
+  }
+
+  /**
+   * Abre un ajuste de Android relacionado con el control parental.
+   * @param kind - accessibility, overlay, usage o restricted
+   */
+  openParentalSettings = async (kind: "accessibility" | "overlay" | "usage" | "restricted") => {
+    try {
+      await invoke("open_parental_settings", { kind })
+    } catch (err) {
+      this.error = msg(err)
+    }
   }
 
   // =========== DASHBOARD ===========
@@ -774,7 +934,7 @@ class AppState {
     if (!window.confirm("Eliminar la cuenta de nube permanentemente? Esta accion no se puede deshacer.")) return
     await this.run(async () => {
       await invoke("delete_cloud_account")
-      this.cloudStatus = { connected: false, user_name: null, email: null, last_sync: null, auto_login: false, email_verified: false }
+      await this.refreshStatus()
       this.notice = "Cuenta de nube eliminada"
     })
   }

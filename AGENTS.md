@@ -137,6 +137,7 @@ Siempre que se llame a `sync_all_data` hay que llamar también a `refreshStatus(
 - El worker `proxy/` es un Cloudflare Worker que inyecta los tokens de Baserow y Brevo en las peticiones salientes (`/baserow/*` y `/brevo/*`). La app nunca conoce las credenciales. Ver `proxy/README.md`
 - Las URLs del proxy y el shared secret se configuran en `.env` (variables `PROXY_BASEROW_URL`, `PROXY_BREVO_URL`, `SHARED_SECRETS`) y se inyectan en compile time via `build.rs`
 - `CONTEXT.md` contiene la especificación completa del proyecto (privacidad, flujo pedagógico, fases implementadas). Consultar antes de cambios arquitectónicos.
+- `specs/CLOUD.md` y `specs/PARENTAL.md` son normativos para sus módulos (nube/autenticación y control parental Android). Leerlos antes de implementar o revisar esos módulos.
 - No hay tests ni scripts de testing.
 
 ## Secrets del proxy

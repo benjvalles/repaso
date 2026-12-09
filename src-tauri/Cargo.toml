@@ -1,6 +1,6 @@
 [package]
 name = "mates"
-version = "0.3.0"
+version = "0.4.0"
 description = "Aplicacion de escritorio para repaso de matematicas"
 authors = ["Benjamin"]
 edition = "2021"
@@ -33,3 +33,6 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 async-trait = "0.1"
 thiserror = "1"
 derive_more = "0.99"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

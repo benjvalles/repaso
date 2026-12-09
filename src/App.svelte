@@ -18,20 +18,45 @@
 
   let cs = $derived(appState.cloudStatus)
 
+  $effect(() => {
+    if (appState.isAndroid && (appState.view === "child_select" || appState.view === "child_session")) {
+      appState.loadParentalStatus()
+    }
+  })
+
   onMount(async () => {
     const locale = navigator.language || "es-ES"
     await invoke("set_locale", { locale })
     await appState.refreshStatus()
     if (appState.cloudStatus.connected && appState.cloudStatus.auto_login) {
       if (appState.cloudStatus.email_verified) {
-        await invoke<SyncResult>("sync_all_data")
-        await appState.refreshStatus()
+        try {
+          await invoke<SyncResult>("sync_all_data")
+          await appState.refreshStatus()
+        } catch {
+          // La sync de arranque es silenciosa: la app sigue con datos locales.
+        }
         appState.notice = `Sesión de nube restaurada`
       } else {
         appState.notice = `Sesión de nube restaurada. Verifica tu email en la pestana Nube`
       }
     }
     await appState.purgeOldSessions()
+  })
+
+  onMount(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible" && appState.isAndroid &&
+        (appState.view === "child_select" || appState.view === "child_session")) {
+        appState.loadParentalStatus()
+      }
+    }
+    document.addEventListener("visibilitychange", refresh)
+    window.addEventListener("focus", refresh)
+    return () => {
+      document.removeEventListener("visibilitychange", refresh)
+      window.removeEventListener("focus", refresh)
+    }
   })
 </script>
 
@@ -46,7 +71,7 @@
         </span>
         {#if appState.view !== "child_session" && appState.view !== "child_summary"}
           {#if appState.status?.guardian_pin_set}
-            <button class="secondary" type="button" onclick={() => appState.view = "adult_unlock"}>Zona adulta</button>
+            <button class="secondary" type="button" onclick={() => appState.view = appState.status?.adult_unlocked ? "adult_panel" : "adult_unlock"}>Zona adulta</button>
           {/if}
         {/if}
       </div>
@@ -73,6 +98,7 @@
         profiles={appState.status?.profiles ?? []}
         selectedProfileId={appState.selectedProfileId}
         selectedSubject={appState.selectedSubject}
+        parentalStatus={appState.parentalStatus}
         {courseLabel}
         onSelectProfile={(id: string) => appState.selectProfile(id)}
         onSelectSubject={(subject) => appState.selectedSubject = subject}
@@ -88,6 +114,7 @@
         explanationData={appState.explanationData}
         isLoadingExplanation={appState.isLoadingExplanation}
         isSubmitting={appState.isSubmitting}
+        parentalStatus={appState.parentalStatus}
         onSubmit={(answer: string) => {
           appState.studentAnswer = answer
           appState.submitAnswer()

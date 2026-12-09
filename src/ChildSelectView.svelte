@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Profile, Subject } from "./lib/types"
-  import { subjectLabel } from "./lib/helpers"
+  import type { Profile, Subject, ParentalStatus } from "./lib/types"
+  import { subjectLabel, formatTime } from "./lib/helpers"
 
   const SUBJECTS: Subject[] = ["mates", "lengua_espanola", "lengua_inglesa", "naturales", "personalizado"]
 
@@ -18,6 +18,7 @@
     profiles = [] as Profile[],
     selectedProfileId = "",
     selectedSubject = "mates" as Subject,
+    parentalStatus = null as ParentalStatus | null,
     onSelectProfile = (_id: string) => {},
     onSelectSubject = (_subject: Subject) => {},
     onStartChat = () => {},
@@ -27,6 +28,7 @@
     profiles: Profile[]
     selectedProfileId: string
     selectedSubject: Subject
+    parentalStatus: ParentalStatus | null
     onSelectProfile: (id: string) => void
     onSelectSubject: (subject: Subject) => void
     onStartChat: () => void
@@ -40,6 +42,17 @@
 <section class="panel child-zone">
   <p class="eyebrow">Zona infantil</p>
   <h2>Elige tu perfil</h2>
+  {#if parentalStatus?.enabled}
+    <div class="parental-banner" class:blocked={parentalStatus.blocked}>
+      {#if parentalStatus.blocked}
+        <strong>Tiempo agotado.</strong>
+        <span>Responde una sesion de 10 preguntas y acierta mas de 5 para ganar tiempo extra.</span>
+      {:else}
+        <strong>Tiempo restante hoy:</strong>
+        <span>{formatTime(parentalStatus.remaining_seconds)}</span>
+      {/if}
+    </div>
+  {/if}
   {#if profiles.length === 0}
     <p class="empty">Todavia no hay perfiles.</p>
   {:else}
@@ -96,6 +109,24 @@
 </section>
 
 <style>
+  .parental-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #eef4f8;
+    color: #243044;
+    font-size: 0.95rem;
+  }
+
+  .parental-banner.blocked {
+    background: #f6dfdf;
+    color: #983838;
+  }
+
   .profile-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));

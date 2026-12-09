@@ -11,6 +11,7 @@ Aplicación multiplataforma (escritorio + Android) para que niños de primaria r
 - Zona adulta protegida por PIN con gestión de perfiles, dashboard, estadísticas y exportación de datos
 - Capa profesional con estudiantes, tutores, grupos, tareas y reportes
 - Sincronización cloud opcional mediante Baserow (bidireccional, last-writer-wins)
+- Control parental en Android: límite diario, bloqueo de apps y tiempo extra respondiendo preguntas
 - Privacidad: nunca se envían datos personales del niño al LLM, solo contexto pedagógico
 - Soporte multilingüe: español, catalán, euskera, gallego e inglés (según locale del dispositivo)
 - Nivel automático (nunca retrocede) o manual con contexto pedagógico personalizado
@@ -285,6 +286,30 @@ Acceso protegido por PIN de 4 a 6 dígitos (se define en el primer arranque y se
 - **Dashboard**: estadísticas globales, análisis de conceptos (dominados/en progreso/necesitan práctica), evolución por sesión (gráfico de barras), exportación CSV y JSON
 - **Profesional**: gestión de estudiantes, tutores, grupos, tareas y reportes
 - **Nube**: registro, inicio de sesión, sincronización manual, auto-login al iniciar
+- **Control parental (solo Android)**: límite diario de uso, bloqueo de apps al agotarse y bonus de tiempo respondiendo preguntas
+
+## Control parental (Android)
+
+La pestaña "Control parental" de la Zona adulta solo aparece en Android. Permite limitar el tiempo diario de uso de las apps, bloquearlas al agotarse y conceder tiempo extra respondiendo una sesión de 10 preguntas con más de 5 aciertos.
+
+Funcionamiento:
+
+- El servicio de accesibilidad mide el uso de las apps bloqueadas y muestra el overlay de bloqueo cuando se agota el tiempo.
+- Mates, las llamadas y el teclado no se bloquean ni consumen tiempo. El launcher se bloquea pero no consume.
+- El bonus es de 60 minutos si el tiempo estaba agotado o 30 minutos si no. Caduca al final del día o al reiniciar el tiempo.
+- El toggle y el límite diario se aplican al pulsar Guardar.
+- El botón "Reiniciar tiempo de hoy" de la zona adulta pone a cero el consumo y el bonus.
+
+Permisos necesarios en el dispositivo:
+
+1. Accesibilidad: Ajustes > Accesibilidad > Control parental de Mates.
+2. Dibujar sobre otras apps: Ajustes > Apps > Mates > Dibujar sobre otras apps.
+3. Acceso de uso (recomendado): Ajustes > Apps > Acceso especial > Acceso de uso > Mates.
+4. Android 13+: en la información de la app, menú de tres puntos > Permitir ajustes restringidos.
+
+La pestaña Control parental incluye un asistente que muestra el estado de cada permiso, abre el ajuste correspondiente y se actualiza al volver a la app.
+
+Los archivos nativos del control parental viven en `src-tauri/gen/android/`. Si se regenera `gen/android` (borrar carpeta + `pnpm android:init`), hay que volver a aplicar las modificaciones de `AndroidManifest.xml`, `strings.xml`, `MainActivity.kt`, `proguard-rules.pro` y los archivos `ParentalBlockService.kt`, `ParentalBridge.kt`, `accessibility_service_config.xml` y `overlay_bloqueo.xml`.
 
 ## Arquitectura
 
@@ -305,6 +330,7 @@ mates/
 │       │   └── common.rs    # Prompts y parsing compartido
 │       ├── cloud/           # Sincronización Baserow
 │       ├── email.rs         # Email transaccional (Brevo)
+│       ├── parental_android.rs  # Puente JNI del control parental Android
 │       └── models.rs        # Modelos de datos SQLite
 └── specs/                   # Especificaciones detalladas
 ```

@@ -3,6 +3,8 @@ mod email;
 mod helpers;
 mod llm;
 mod models;
+#[cfg(target_os = "android")]
+mod parental_android;
 
 use std::fs;
 use std::sync::Mutex;
@@ -164,6 +166,7 @@ fn reset_local_data(confirm_phrase: String, state: State<'_, AppState>) -> Resul
     db.execute("DELETE FROM session_questions", []).map_err(|err| format!("No se pudieron borrar preguntas: {err}"))?;
     db.execute("DELETE FROM sessions", []).map_err(|err| format!("No se pudieron borrar sesiones: {err}"))?;
     db.execute("DELETE FROM profiles", []).map_err(|err| format!("No se pudieron borrar los perfiles: {err}"))?;
+    db.execute("DELETE FROM parental_bonus_log", []).map_err(|err| format!("No se pudo borrar el log parental: {err}"))?;
     db.execute("DELETE FROM app_settings", []).map_err(|err| format!("No se pudo borrar la configuración: {err}"))?;
     *state.adult_unlocked.lock().map_err(|_| "No se pudo reiniciar la sesión adulta")? = false;
     Ok(())
@@ -455,6 +458,29 @@ fn test_llm_connection(request: LLMConfigRequest, state: State<'_, AppState>) ->
         .map_err(|err| format!("Error: {err}"))
 }
 
+#[tauri::command]
+/// Lista los modelos disponibles en el proveedor LLM configurado.
+/// Usa la configuracion enviada por el formulario, sin guardarla.
+///
+/// # Parámetros
+/// - `request`: Configuración LLM editada en el formulario (`LLMConfigRequest`).
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// Vector con los identificadores de modelo ordenados alfabeticamente.
+fn list_llm_models(request: LLMConfigRequest, state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    require_adult_unlocked(&state)?;
+    let config = LLMConfig {
+        provider: request.provider,
+        model: request.model,
+        base_url: request.base_url,
+        api_key: request.api_key,
+    };
+    let provider = build_provider(&config);
+    let rt = tokio::runtime::Runtime::new().map_err(|err| format!("No se pudo crear runtime: {err}"))?;
+    rt.block_on(provider.list_models())
+}
+
 // ==================== CHAT ====================
 
 #[tauri::command]
@@ -529,9 +555,9 @@ async fn start_session(profile_id: String, subject: Subject, state: State<'_, Ap
         let session_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         db.execute(
-            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at)
-             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4)",
-            params![session_id, profile_id, subject.as_str(), now],
+            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at, updated_at)
+             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4, ?5)",
+            params![session_id, profile_id, subject.as_str(), now, now],
         ).map_err(|err| format!("No se pudo crear la sesión: {err}"))?;
         (profile, session_id)
     };
@@ -561,9 +587,9 @@ async fn generate_question(request: GetQuestionRequest, state: State<'_, AppStat
         let session_id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         db.execute(
-            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at)
-             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4)",
-            params![session_id, request.profile_id, request.subject.as_str(), now],
+            "INSERT INTO sessions (id, profile_id, status, subject, total_questions, questions_answered, correct_count, current_question_index, started_at, updated_at)
+             VALUES (?1, ?2, 'active', ?3, 10, 0, 0, 0, ?4, ?5)",
+            params![session_id, request.profile_id, request.subject.as_str(), now, now],
         ).map_err(|err| format!("No se pudo crear sesión temporal: {err}"))?;
         (profile, session_id)
     };
@@ -581,7 +607,7 @@ async fn generate_question(request: GetQuestionRequest, state: State<'_, AppStat
 /// # Retorna
 /// Resultado de la evaluacion y siguiente paso de la sesion.
 async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>) -> Result<SubmitAnswerResponse, String> {
-    let (is_correct, feedback, correct_answer, finished, profile, subject) = {
+    let (is_correct, feedback, correct_answer, finished, profile, subject, bonus_granted) = {
         let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
         let question = get_question_by_id(&db, &request.question_id)?;
 
@@ -589,8 +615,8 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
 
         let now = Utc::now().to_rfc3339();
         db.execute(
-            "UPDATE session_questions SET student_answer = ?1, is_correct = ?2, explanation = ?3, answered_at = ?4, time_spent_secs = ?5 WHERE id = ?6",
-            params![request.answer, is_correct, feedback, now, request.time_spent_secs, request.question_id],
+            "UPDATE session_questions SET student_answer = ?1, is_correct = ?2, explanation = ?3, answered_at = ?4, time_spent_secs = ?5, updated_at = ?6 WHERE id = ?7",
+            params![request.answer, is_correct, feedback, now, request.time_spent_secs, now, request.question_id],
         ).map_err(|err| format!("No se pudo guardar la respuesta: {err}"))?;
 
         let session = get_session_by_id(&db, &request.session_id)?;
@@ -601,9 +627,27 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
 
         let new_status = if finished { "completed" } else { "active" };
         db.execute(
-            "UPDATE sessions SET questions_answered = ?1, correct_count = ?2, current_question_index = ?3, status = ?4 WHERE id = ?5",
-            params![new_answered, new_correct, new_index, new_status, request.session_id],
+            "UPDATE sessions SET questions_answered = ?1, correct_count = ?2, current_question_index = ?3, status = ?4, updated_at = ?5 WHERE id = ?6",
+            params![new_answered, new_correct, new_index, new_status, now, request.session_id],
         ).map_err(|err| format!("No se pudo actualizar la sesion: {err}"))?;
+
+        let bonus_granted = if finished {
+            match grant_parental_bonus_if_earned(
+                &db,
+                &request.session_id,
+                new_correct,
+                session.total_questions,
+            ) {
+                Ok(Some(_)) => true,
+                Ok(None) => false,
+                Err(err) => {
+                    eprintln!("[parental] No se pudo conceder el bonus: {err}");
+                    false
+                }
+            }
+        } else {
+            false
+        };
 
         let profile = if !finished {
             Some(get_profile_by_id(&db, &session.profile_id)?)
@@ -611,8 +655,15 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
             None
         };
 
-        (is_correct, feedback, question.correct_answer, finished, profile, session.subject)
+        (is_correct, feedback, question.correct_answer, finished, profile, session.subject, bonus_granted)
     };
+
+    #[cfg(target_os = "android")]
+    if bonus_granted {
+        let _ = parental_android::hide_overlay();
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = bonus_granted;
 
     let next_question = if !finished {
         let profile = profile.unwrap();
@@ -720,7 +771,7 @@ fn end_session(session_id: String, state: State<'_, AppState>) -> Result<Session
 
     if session.status == "active" {
         db.execute(
-            "UPDATE sessions SET status = 'completed', ended_at = ?1 WHERE id = ?2",
+            "UPDATE sessions SET status = 'completed', ended_at = ?1, updated_at = ?1 WHERE id = ?2",
             params![now, session_id],
         ).map_err(|err| format!("No se pudo finalizar la sesion: {err}"))?;
         session.status = "completed".to_string();
@@ -764,6 +815,15 @@ fn end_session(session_id: String, state: State<'_, AppState>) -> Result<Session
         level_up = promote_level_if_ready(&db, &profile, &session_id, accuracy_pct)?;
     }
 
+    // Bonus parental concedido por esta sesion (0 si no hubo).
+    let bonus_minutes: u64 = db
+        .query_row(
+            "SELECT minutes FROM parental_bonus_log WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+
     Ok(SessionSummary {
         session,
         questions,
@@ -774,6 +834,7 @@ fn end_session(session_id: String, state: State<'_, AppState>) -> Result<Session
         avg_time_per_question: avg_time,
         total_time_secs: total_time,
         level_up,
+        bonus_minutes,
     })
 }
 
@@ -997,6 +1058,15 @@ fn get_session_summary(session_id: String, state: State<'_, AppState>) -> Result
         }
     }
 
+    // Bonus parental concedido por esta sesion (0 si no hubo).
+    let bonus_minutes: u64 = db
+        .query_row(
+            "SELECT minutes FROM parental_bonus_log WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+
     Ok(SessionSummary {
         session,
         questions,
@@ -1007,6 +1077,7 @@ fn get_session_summary(session_id: String, state: State<'_, AppState>) -> Result
         avg_time_per_question: avg_time,
         total_time_secs: total_time,
         level_up: false,
+        bonus_minutes,
     })
 }
 
@@ -1605,6 +1676,132 @@ fn get_tutor_dashboard(tutor_user_id: String, state: State<'_, AppState>) -> Res
     })
 }
 
+// ==================== PARENTAL ====================
+
+#[tauri::command]
+/// Devuelve la configuracion del control parental.
+///
+/// # Parámetros
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// Configuracion parental actual (`ParentalConfig`).
+fn get_parental_config(state: State<'_, AppState>) -> Result<ParentalConfig, String> {
+    require_adult_unlocked(&state)?;
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    load_parental_config(&db)
+}
+
+#[tauri::command]
+/// Guarda la configuracion del control parental. Requiere la zona adulta desbloqueada.
+///
+/// El limite solo se valida al activar el control. Al desactivarlo se conserva el
+/// ultimo limite valido y se retira el overlay de inmediato en Android.
+///
+/// # Parámetros
+/// - `request`: Estado del control y limite diario en minutos.
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// La configuracion guardada.
+fn set_parental_config(request: SetParentalConfigRequest, state: State<'_, AppState>) -> Result<ParentalConfig, String> {
+    require_adult_unlocked(&state)?;
+    let config = {
+        let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+        let current = load_parental_config(&db)?;
+        let daily_limit_minutes = if (5..=1440).contains(&request.daily_limit_minutes) {
+            request.daily_limit_minutes
+        } else if request.enabled {
+            return Err("El limite diario debe estar entre 5 y 1440 minutos".to_string());
+        } else {
+            // Al desactivar el control se conserva el ultimo limite valido.
+            current.daily_limit_minutes
+        };
+        set_setting(&db, PARENTAL_ENABLED_KEY, if request.enabled { "true" } else { "false" })?;
+        set_setting(&db, PARENTAL_LIMIT_KEY, &daily_limit_minutes.to_string())?;
+        ensure_parental_today(&db)?;
+        load_parental_config(&db)?
+    };
+    #[cfg(target_os = "android")]
+    if !request.enabled {
+        let _ = parental_android::hide_overlay();
+    }
+    Ok(config)
+}
+
+#[tauri::command]
+/// Devuelve el estado parental del dia: consumo, bonus, restante y bloqueo.
+///
+/// # Parámetros
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// Estado parental actual (`ParentalStatus`).
+fn get_parental_status(state: State<'_, AppState>) -> Result<ParentalStatus, String> {
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    load_parental_status(&db)
+}
+
+#[tauri::command]
+/// Reinicia el tiempo parental de hoy: consumo y bonus. Requiere la zona adulta desbloqueada.
+///
+/// # Parámetros
+/// - `state`: Contexto de estado compartido `AppState`.
+///
+/// # Retorna
+/// El estado parental actualizado.
+fn reset_parental_time(state: State<'_, AppState>) -> Result<ParentalStatus, String> {
+    require_adult_unlocked(&state)?;
+    let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
+    reset_parental_time_today(&db)?;
+    #[cfg(target_os = "android")]
+    {
+        let _ = parental_android::hide_overlay();
+    }
+    load_parental_status(&db)
+}
+
+#[tauri::command]
+/// Devuelve el estado de los permisos Android necesarios para el control parental.
+///
+/// # Retorna
+/// Estado de accesibilidad, overlay, acceso de uso y ajustes restringidos.
+fn get_parental_permissions() -> Result<ParentalPermissions, String> {
+    #[cfg(target_os = "android")]
+    {
+        return Ok(parental_android::permissions());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(ParentalPermissions {
+            android: false,
+            accessibility: false,
+            overlay: false,
+            usage: false,
+            restricted: false,
+        })
+    }
+}
+
+#[tauri::command]
+/// Abre la pantalla de ajustes de Android indicada.
+///
+/// # Parámetros
+/// - `kind`: `accessibility`, `overlay`, `usage` o `restricted`.
+fn open_parental_settings(kind: String) -> Result<(), String> {
+    if !["accessibility", "overlay", "usage", "restricted"].contains(&kind.as_str()) {
+        return Err("Ajuste parental desconocido".to_string());
+    }
+    #[cfg(target_os = "android")]
+    {
+        return parental_android::open_settings(&kind);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err("El control parental solo esta disponible en Android".to_string())
+    }
+}
+
 // ==================== HELPERS ====================
 
 /// Genera una nueva pregunta para la sesión usando el LLM y la guarda en la base de datos.
@@ -1671,8 +1868,8 @@ async fn generate_question_for_session(
         let db = state.db.lock()
             .map_err(|e| format!("[generate_question] Error lockeando db: {e}"))?;
         db.execute(
-            "INSERT INTO session_questions (id, session_id, question_text, correct_answer, concept, difficulty, question_number, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO session_questions (id, session_id, question_text, correct_answer, concept, difficulty, question_number, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 question_id,
                 session_id,
@@ -1681,6 +1878,7 @@ async fn generate_question_for_session(
                 llm_question.concept,
                 llm_question.difficulty,
                 question_number,
+                now,
                 now,
             ],
         ).map_err(|e| format!("[generate_question] Error guardando pregunta en DB: {e}"))?;
@@ -1744,6 +1942,8 @@ pub fn run() {
             fs::create_dir_all(&app_data_dir)
                 .map_err(|err| format!("No se pudo crear el directorio de datos: {err}"))?;
             let db_path = app_data_dir.join("mates.sqlite3");
+            #[cfg(target_os = "android")]
+            parental_android::set_db_path(db_path.to_string_lossy().into_owned());
             let db = Connection::open(db_path).map_err(|err| format!("No se pudo abrir SQLite: {err}"))?;
             setup_database(&db)?;
 
@@ -1758,13 +1958,15 @@ pub fn run() {
                         set_setting(&db, CLOUD_EMAIL_VERIFIED_KEY, "false")
                             .map_err(|err| format!("No se pudo inicializar la configuración: {err}"))?;
                     }
-                    user_id.map(|uid| CloudSession {
-                        user_id: uid,
-                        user_name: get_setting(&db, CLOUD_USER_NAME_KEY)
-                            .ok().flatten().unwrap_or_else(|| "Usuario".to_string()),
-                        email: get_setting(&db, CLOUD_EMAIL_KEY)
-                            .ok().flatten().unwrap_or_default(),
-                    })
+                    user_id
+                        .filter(|uid| !uid.trim().is_empty())
+                        .map(|uid| CloudSession {
+                            user_id: uid,
+                            user_name: get_setting(&db, CLOUD_USER_NAME_KEY)
+                                .ok().flatten().unwrap_or_else(|| "Usuario".to_string()),
+                            email: get_setting(&db, CLOUD_EMAIL_KEY)
+                                .ok().flatten().unwrap_or_default(),
+                        })
                 } else {
                     None
                 }
@@ -1810,6 +2012,7 @@ pub fn run() {
             get_llm_config,
             set_llm_config,
             test_llm_connection,
+            list_llm_models,
             chat_message,
             start_session,
             generate_question,
@@ -1839,6 +2042,12 @@ pub fn run() {
             generate_report,
             list_reports,
             get_tutor_dashboard,
+            get_parental_config,
+            set_parental_config,
+            get_parental_status,
+            reset_parental_time,
+            get_parental_permissions,
+            open_parental_settings,
             cloud::commands::register_account,
             cloud::commands::login_account,
             cloud::commands::logout_account,

@@ -163,4 +163,35 @@ impl GeminiProvider {
             .map(String::from)
             .ok_or_else(|| "Respuesta vacia de Gemini".to_string())
     }
+
+    /// Lista los modelos disponibles en la API de Gemini (`GET /v1beta/models`).
+    /// Filtra los que soportan `generateContent` y quita el prefijo `models/`.
+    ///
+    /// # Retorna
+    /// Vector con los identificadores de modelo ordenados alfabeticamente.
+    pub async fn list_models(&self) -> Result<Vec<String>, String> {
+        if self.api_key.is_empty() {
+            return Err("No se ha configurado la API key de Gemini".to_string());
+        }
+
+        let client = Client::builder().timeout(self.timeout).build().map_err(|e| e.to_string())?;
+        let url = format!(
+            "https://generativelanguage.googleapis.com/v1beta/models?key={}",
+            self.api_key
+        );
+        let json = common::get_json(&client, &url, "", &[], "gemini").await?;
+        let mut models: Vec<String> = json["models"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter(|m| m["supportedGenerationMethods"].as_array()
+                        .map(|methods| methods.iter().any(|v| v.as_str() == Some("generateContent")))
+                        .unwrap_or(false))
+                    .filter_map(|m| m["name"].as_str().map(|n| n.strip_prefix("models/").unwrap_or(n).to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        models.sort();
+        Ok(models)
+    }
 }

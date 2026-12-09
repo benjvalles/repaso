@@ -22,8 +22,7 @@ const FIELD_PROFILES_DELETED_AT: &str = "field_9679183";
 const FIELD_PROFILES_PROMPTS: &str = "field_12324504";
 const FIELD_SESSIONS_DELETED_AT: &str = "field_9679269";
 /// Campo `subject` (asignatura) de la tabla user_sessions en Baserow.
-/// TODO: actualizar con el id real tras crear el campo en Baserow.
-const FIELD_SESSIONS_SUBJECT: &str = "field_PENDIENTE_SESSION_SUBJECT";
+const FIELD_SESSIONS_SUBJECT: &str = "field_12885550";
 const FIELD_QUESTIONS_DELETED_AT: &str = "field_9679279";
 const FIELD_SESSIONS_UPDATED_AT: &str = "field_9679263";
 const FIELD_QUESTIONS_UPDATED_AT: &str = "field_9679275";
@@ -36,11 +35,16 @@ const TABLE_USER_CONFIG: i64 = 1071740;
 /// Claves de `app_settings` que se sincronizan con la nube (config LLM).
 ///
 /// El resto de claves (PIN, sesión de nube, códigos) se quedan solo en local.
-const SYNCED_SETTING_KEYS: [&str; 4] = [
+const SYNCED_SETTING_KEYS: [&str; 9] = [
     crate::models::LLM_PROVIDER_KEY,
     crate::models::LLM_MODEL_KEY,
     crate::models::LLM_BASE_URL_KEY,
     crate::models::LLM_API_KEY_KEY,
+    crate::models::PARENTAL_ENABLED_KEY,
+    crate::models::PARENTAL_LIMIT_KEY,
+    crate::models::PARENTAL_DATE_KEY,
+    crate::models::PARENTAL_USED_KEY,
+    crate::models::PARENTAL_BONUS_KEY,
 ];
 
 /// Indica si una clave de `app_settings` debe sincronizarse con la nube.
@@ -132,7 +136,7 @@ fn read_local_app_settings(db: &Connection) -> Result<Vec<(String, String, Strin
     Ok(rows)
 }
 
-/// Escribe filas de configuración de Baserow en SQLite local (solo inserción).
+/// Escribe filas de configuración de Baserow en SQLite local (last-writer-wins).
 fn write_remote_config(
     db: &Connection,
     remote_rows: &[Value],
@@ -142,10 +146,13 @@ fn write_remote_config(
     for rem in remote_rows {
         let rem_key = rem["field_9480705"].as_str().unwrap_or("");
         if rem_key.is_empty() { continue; }
-        let exists = local_rows.iter().any(|(k, _, _)| k == rem_key);
-        if !exists {
+        let rem_updated = rem["field_9480707"].as_str().unwrap_or("");
+        let local_updated = local_rows
+            .iter()
+            .find(|(k, _, _)| k == rem_key)
+            .map(|(_, _, updated)| updated.as_str());
+        if local_updated.map(|updated| rem_updated > updated).unwrap_or(true) {
             let rem_val = rem["field_9480706"].as_str().unwrap_or("");
-            let rem_updated = rem["field_9480707"].as_str().unwrap_or("");
             db.execute(
                 "INSERT INTO app_settings (key, value, updated_at)
                  VALUES (?1, ?2, ?3)
@@ -172,7 +179,6 @@ async fn upload_local_config(
         let remote = remote_rows
             .iter()
             .find(|r| r["field_9480705"].as_str() == Some(key.as_str()));
-        let now = now_rfc3339();
         match remote {
             Some(rem) => {
                 let rem_updated = rem["field_9480707"].as_str().unwrap_or("");
@@ -185,7 +191,7 @@ async fn upload_local_config(
                                 "field_9480689": user_id,
                                 "field_9480705": key,
                                 "field_9480706": value,
-                                "field_9480707": now,
+                                "field_9480707": updated_at,
                             }),
                         )
                         .await?;
@@ -200,7 +206,7 @@ async fn upload_local_config(
                             "field_9480689": user_id,
                             "field_9480705": key,
                             "field_9480706": value,
-                            "field_9480707": now,
+                            "field_9480707": updated_at,
                         }),
                     )
                     .await?;
@@ -1423,12 +1429,11 @@ async fn upload_new_local_config(
     user_id: &str,
 ) -> Result<u32, String> {
     let mut synced = 0u32;
-    for (key, value, _) in local_rows {
+    for (key, value, updated_at) in local_rows {
         let exists = remote_rows
             .iter()
             .any(|r| r["field_9480705"].as_str() == Some(key.as_str()));
         if !exists {
-            let now = now_rfc3339();
             client
                 .create_row(
                     TABLE_USER_CONFIG,
@@ -1436,7 +1441,7 @@ async fn upload_new_local_config(
                         "field_9480689": user_id,
                         "field_9480705": key,
                         "field_9480706": value,
-                        "field_9480707": now,
+                        "field_9480707": updated_at,
                     }),
                 )
                 .await?;
