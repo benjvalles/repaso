@@ -498,16 +498,29 @@ class AppState {
    * Carga la configuracion, el estado y los permisos del control parental.
    */
   loadParental = async () => {
-    try {
-      this.parentalConfig = await invoke<ParentalConfig>("get_parental_config")
+    const [config, status, permissions] = await Promise.allSettled([
+      invoke<ParentalConfig>("get_parental_config"),
+      invoke<ParentalStatus>("get_parental_status"),
+      invoke<ParentalPermissions>("get_parental_permissions"),
+    ])
+    if (config.status === "fulfilled") {
+      this.parentalConfig = config.value
       this.parentalForm = {
         enabled: this.parentalConfig.enabled,
         daily_limit_minutes: this.parentalConfig.daily_limit_minutes,
       }
-      this.parentalStatus = await invoke<ParentalStatus>("get_parental_status")
-      this.parentalPermissions = await invoke<ParentalPermissions>("get_parental_permissions")
-    } catch {
-      this.parentalStatus = null
+    } else {
+      console.error("No se pudo cargar la configuracion parental", config.reason)
+    }
+    if (status.status === "fulfilled") {
+      this.parentalStatus = status.value
+    } else {
+      console.error("No se pudo cargar el estado parental", status.reason)
+    }
+    if (permissions.status === "fulfilled") {
+      this.parentalPermissions = permissions.value
+    } else {
+      console.error("No se pudieron cargar los permisos parentales", permissions.reason)
     }
   }
 
@@ -518,8 +531,8 @@ class AppState {
   loadParentalStatus = async () => {
     try {
       this.parentalStatus = await invoke<ParentalStatus>("get_parental_status")
-    } catch {
-      this.parentalStatus = null
+    } catch (err) {
+      console.error("No se pudo cargar el estado parental", err)
     }
   }
 

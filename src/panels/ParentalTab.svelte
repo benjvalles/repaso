@@ -17,6 +17,9 @@
     const refreshPermissions = () => {
       if (document.visibilityState === "visible") {
         appState.loadParentalPermissions()
+        if (!appState.parentalStatus) {
+          appState.loadParentalStatus()
+        }
       }
     }
     const refreshAll = () => {

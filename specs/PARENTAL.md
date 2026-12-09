@@ -469,9 +469,10 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - Boton Reiniciar tiempo de hoy.
 - Tarjeta de estado con restante, consumido, bonus, limite y texto de estado.
 
-El intervalo de 2 segundos solo recarga permisos, no el estado de tiempo. El estado se
-recarga al montar, al guardar, al reiniciar y al recuperar el foco o la visibilidad de la
-pagina.
+El intervalo de 2 segundos recarga permisos y reintenta el estado solo si aun no se ha
+cargado. El estado se recarga al montar, al guardar, al reiniciar y al recuperar el foco
+o la visibilidad de la pagina. Un fallo de carga conserva el ultimo estado conocido en
+lugar de vaciar la tarjeta.
 
 ### Zona infantil
 
