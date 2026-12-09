@@ -34,11 +34,15 @@ jobs:
       - name: Create .env file
         shell: bash
         run: |
-          cat > src-tauri/.env << EOF
+          cat > .env << EOF
           SHARED_SECRETS=${{ secrets.SHARED_SECRETS }}
           PROXY_BASEROW_URL=${{ secrets.PROXY_BASEROW_URL }}
           PROXY_BREVO_URL=${{ secrets.PROXY_BREVO_URL }}
           EOF
+          if grep -Eq '^(SHARED_SECRETS|PROXY_BASEROW_URL|PROXY_BREVO_URL)=$' .env; then
+            echo "::error::Secret vacio: SHARED_SECRETS, PROXY_BASEROW_URL o PROXY_BREVO_URL no esta definido en GitHub"
+            exit 1
+          fi
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -89,11 +93,15 @@ jobs:
       - name: Create .env file
         shell: bash
         run: |
-          cat > src-tauri/.env << EOF
+          cat > .env << EOF
           SHARED_SECRETS=${{ secrets.SHARED_SECRETS }}
           PROXY_BASEROW_URL=${{ secrets.PROXY_BASEROW_URL }}
           PROXY_BREVO_URL=${{ secrets.PROXY_BREVO_URL }}
           EOF
+          if grep -Eq '^(SHARED_SECRETS|PROXY_BASEROW_URL|PROXY_BREVO_URL)=$' .env; then
+            echo "::error::Secret vacio: SHARED_SECRETS, PROXY_BASEROW_URL o PROXY_BREVO_URL no esta definido en GitHub"
+            exit 1
+          fi
 
       - name: Decode keystore
         run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > /tmp/keystore.jks

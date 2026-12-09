@@ -105,7 +105,7 @@ Cancela ejecuciones previas del mismo grupo para evitar builds duplicados.
 
 ```
 .github/workflows/build-desktop.yml
-  ↓ (creates src-tauri/.env)
+  ↓ (creates .env en la raiz del repo)
 src-tauri/build.rs
   ↓ (lee .env, exporta 3 vars como cargo:rustc-env)
 src-tauri/src/cloud/baserow.rs  → env!("PROXY_BASEROW_URL"), env!("SHARED_SECRETS")
