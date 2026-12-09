@@ -22,6 +22,8 @@ use crate::models::ParentalPermissions;
 const APP_PACKAGE: &str = "es.benjamin.mates";
 /// Paquete de la interfaz del sistema: no se bloquea ni consume tiempo.
 const SYSTEM_UI_PACKAGE: &str = "com.android.systemui";
+/// Paquetes permitidos siempre. Para permitir otra app instalada, añade su paquete aquí.
+const ALLOWED_PACKAGES: &[&str] = &[APP_PACKAGE, SYSTEM_UI_PACKAGE];
 /// Ruta de la base de datos SQLite compartida con la app.
 static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
 /// JVM cacheada para llamar a Kotlin desde comandos Tauri.
@@ -140,7 +142,7 @@ fn bridge_bool(method: &str) -> Result<bool, String> {
 
 /// Comprueba si un paquete esta permitido (propia app, dialer, teclado o interfaz del sistema).
 fn package_allowed(package: &str) -> bool {
-    if package.is_empty() || package == APP_PACKAGE || package == SYSTEM_UI_PACKAGE {
+    if package.is_empty() || ALLOWED_PACKAGES.contains(&package) {
         return true;
     }
     let dialer = DIALER_PACKAGE.lock().ok().and_then(|value| value.clone());

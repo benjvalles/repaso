@@ -54,8 +54,11 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
     aprobar la sesion de 10 preguntas.
 12. Las cinco claves parentales se **sincronizan con Baserow** mediante
     `user_config` cuando hay sesion de nube verificada.
+13. Mientras una app propia permitida esta en primer plano, el overlay no se muestra
+    nunca. El ciclo de vida de las actividades se sigue de forma automática y el
+    paquete se puede ampliar con `ParentalBridge.allowForegroundPackage`.
 
-## Criterios de aceptacion
+## Criterios de aceptación
 
 - [x] Existe una pestaña "Control parental" en la Zona adulta.
 - [x] La pestaña solo se renderiza en Android (`isAndroid`).
@@ -88,6 +91,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] La deteccion de ajustes restringidos lee el app-op en Android 13 y usa la
       accesibilidad como aproximacion en Android 14+.
 - [x] El overlay se retira inmediatamente al reiniciar el tiempo o al conceder un bonus.
+- [x] Mates nunca muestra el overlay mientras esta en primer plano.
+- [x] Añadir una app propia en primer plano requiere solo registrarla con
+      `allowForegroundPackage`; sus actividades se siguen automáticamente.
 
 ## Reglas de negocio
 
@@ -103,14 +109,15 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
    dialer, teclado, System UI y launcher no consumen.
 5. **Allowlist**: `es.benjamin.mates`, `com.android.systemui`, el dialer por defecto
    (`TelecomManager.getDefaultDialerPackage()`) y el teclado por defecto
-   (`Settings.Secure.DEFAULT_INPUT_METHOD`). El launcher no esta en la allowlist de
-   bloqueo, pero se excluye del consumo.
+   (`Settings.Secure.DEFAULT_INPUT_METHOD`). La lista base esta en `ALLOWED_PACKAGES`
+   (`parental_android.rs`); para permitir otra app instalada basta con añadir su paquete
+   ahi. El launcher no esta en la allowlist de bloqueo, pero se excluye del consumo.
 6. **Teclado**: los eventos del IME se ignoran y el IME esta permitido. Mientras el
-   teclado esta visible, el servicio pausa el consumo. Al cerrarse, reanuda la medicion
+   teclado esta visible, el servicio pausa el consumo. Al cerrarse, reanuda la medición
    de la app de fondo.
 7. **Bloqueo**: el overlay se muestra sobre cualquier paquete que no este permitido
    cuando `blocked` es true. System UI no se bloquea.
-8. **Bonus**: solo se concede al terminar una sesion de exactamente 10 preguntas con
+8. **Bonus**: solo se concede al terminar una sesión de exactamente 10 preguntas con
    `correct_count > 5` y control activo. Si `blocked` era true, suma 60 minutos; si no,
    30 minutos.
 9. **Bonus acumulable**: no hay tope diario. El bonus caduca con el reset diario.
@@ -124,6 +131,13 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
     independiente y no bloquea el bloqueo local.
 13. **Sync**: las cinco claves parentales se sincronizan con `user_config` usando
     last-writer-wins por clave. El log de bonus no se sincroniza.
+14. **Primer plano propio**: mientras una app propia permitida tiene una actividad
+    resumed, el servicio oculta el overlay, pausa el consumo e ignora las ventanas
+    transitorias de otros paquetes. El seguimiento usa
+    `Application.ActivityLifecycleCallbacks` y el paquete de la app se registra solo
+    en `ParentalBridge.init`. Para permitir otra app propia basta con llamar a
+    `ParentalBridge.allowForegroundPackage(packageName)`; no hay que tocar el
+    servicio.
 
 ## Flujos
 
@@ -146,6 +160,9 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 5. Si el tiempo llega a cero, se muestra el overlay sobre la app bloqueada.
 6. Si la pantalla se apaga, no se suma tiempo y se oculta el overlay.
 7. Si el niño cambia a Mates, el dialer, el teclado o System UI, el overlay se oculta.
+8. Si Mates (u otra app propia registrada) pasa a primer plano, el ciclo de vida de
+   la actividad lo notifica al servicio, que oculta el overlay de inmediato y deja de
+   medir hasta que la app vuelve a segundo plano.
 
 ### Aprobacion y bonus
 
@@ -358,12 +375,22 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - `switchTo` no hace nada si el paquete no ha cambiado.
 - Al conectar el servicio se siembra el paquete en primer plano para que el ticker
   mida aunque no llegue ningun evento de cambio de ventana.
+- `ParentalBridge.init` registra una vez `Application.ActivityLifecycleCallbacks` y
+  añade el paquete de la app al registro de primer plano. `onActivityResumed` y
+  `onActivityPaused` mantienen un contador por paquete, de modo que cualquier actividad
+  nueva queda cubierta sin tocar el servicio.
+- Mientras haya una app propia permitida en primer plano, `tick` y `handleEvent` fuerzan
+  `currentPackage` al paquete propio, actualizan `lastTick`, ocultan el overlay y no
+  evaluan ni suman consumo. `evaluate` y `flushUsage` aplican la misma comprobación.
+- `onForegroundPackage` vacia el consumo pendiente del paquete anterior, fija el paquete
+  propio y oculta el overlay. `onBackgroundPackage` limpia el paquete actual para que el
+  siguiente tick o evento mida la app que este delante.
+- Para permitir una app propia nueva en primer plano basta con llamar a
+  `ParentalBridge.allowForegroundPackage`; no hay que añadir condiciones al servicio.
 - Mientras el IME esta visible, `imeVisible` pausa `flushUsage`; al volver a una ventana
   no-IME se reanuda la medicion.
-- Hay una gracia de 1.5 segundos para eventos propios al mostrar el overlay, comparada
-  con `event.eventTime` (uptime), no con el reloj al procesar el evento.
-- Mientras el overlay esta visible se ignoran los eventos del propio paquete, para no
-  ocultarlo y volver a mostrarlo en bucle.
+- Los eventos de `TYPE_WINDOW_STATE_CHANGED` del paquete propio se ignoran: el paso a
+  primer plano lo decide el ciclo de vida de la actividad, no el evento del overlay.
 - Al abrir Mates desde el overlay, se suprime el overlay durante 4 segundos.
 - `reset_parental_time` y un bonus concedido llaman a `hideOverlayNow` por JNI para
   retirar el overlay sin esperar al ticker.
@@ -382,8 +409,8 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 - Contenido: imagen vectorial de cara triste (`ic_parental_sad`), titulo, mensaje y
   boton "Pedir mas tiempo".
 - Sin contador.
-- Se oculta si el paquete esta permitido, si no esta bloqueado, si la pantalla se apaga
-  o si el servicio se destruye.
+- Se oculta si una app propia esta en primer plano, si el paquete esta permitido, si no
+  esta bloqueado, si la pantalla se apaga o si el servicio se destruye.
 
 ### Permisos
 
@@ -404,6 +431,12 @@ Tambien se declaran `SYSTEM_ALERT_WINDOW`, `PACKAGE_USAGE_STATS` y
 ### Ciclo de vida
 
 - `MainActivity` inicializa el puente y guarda la activity actual.
+- `ParentalBridge.init` registra `Application.ActivityLifecycleCallbacks` una sola vez.
+  `onActivityResumed` y `onActivityPaused` mantienen el registro de apps propias en
+  primer plano. Cualquier actividad nueva del proceso queda cubierta automaticamente.
+- Para permitir otra app propia en primer plano se llama a
+  `ParentalBridge.allowForegroundPackage(packageName)`; el paquete de la app se registra
+  automaticamente en cada `init`.
 - `MainActivity.onBackPressed` manda la tarea a segundo plano con `moveTaskToBack(true)`.
   Destruir la actividad con atras provoca un abort nativo
   (`FORTIFY: pthread_mutex_lock called on a destroyed mutex`), reinicia el proceso y deja
@@ -482,6 +515,9 @@ No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
 3. Los comandos de configuracion y estado existen tambien en escritorio.
 4. El estado diario se sincroniza por claves sueltas con LWW.
 5. `ParentalConfig.updated_at` solo refleja las claves de configuracion, no el estado.
+6. El registro de primer plano cubre actividades del proceso de la app. Para permitir
+   otra app instalada se anade su paquete a `ALLOWED_PACKAGES` en
+   `parental_android.rs`.
 
 ## Dependencias
 

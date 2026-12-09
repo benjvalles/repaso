@@ -2,12 +2,14 @@ package es.benjamin.mates
 
 import android.app.Activity
 import android.app.AppOpsManager
+import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.telecom.TelecomManager
@@ -31,6 +33,15 @@ class ParentalBridge private constructor() {
         var activity: Activity? = null
 
         private var service: ParentalBlockService? = null
+
+        /** Paquetes propios que no se bloquean mientras esten en primer plano. */
+        private val foregroundPackages = mutableSetOf<String>()
+
+        /** Numero de actividades en primer plano por paquete. */
+        private val resumedCounts = mutableMapOf<String, Int>()
+
+        /** Indica si los callbacks de ciclo de vida ya estan registrados. */
+        private var lifecycleRegistered = false
 
         @JvmStatic
         external fun nativeSetDbPath(path: String)
@@ -61,6 +72,7 @@ class ParentalBridge private constructor() {
         @JvmStatic
         fun setService(current: ParentalBlockService) {
             service = current
+            foregroundPackage()?.let { current.onForegroundPackage(it) }
         }
 
         /**
@@ -84,6 +96,87 @@ class ParentalBridge private constructor() {
         }
 
         /**
+         * Registra un paquete propio que no debe bloquearse mientras este en primer plano.
+         *
+         * Para permitir una app nueva basta con anadir su paquete aqui. El seguimiento
+         * del ciclo de vida es automatico para todas las actividades del proceso.
+         *
+         * @param packageName paquete a permitir en primer plano.
+         */
+        @JvmStatic
+        fun allowForegroundPackage(packageName: String) {
+            synchronized(foregroundPackages) { foregroundPackages.add(packageName) }
+        }
+
+        /**
+         * Devuelve el paquete permitido que tiene una actividad en primer plano.
+         *
+         * @return paquete en primer plano o null si no hay ninguno.
+         */
+        @JvmStatic
+        fun foregroundPackage(): String? = synchronized(resumedCounts) {
+            resumedCounts.keys.firstOrNull()
+        }
+
+        /**
+         * Indica si un paquete esta permitido en primer plano.
+         *
+         * @param packageName paquete a comprobar.
+         */
+        private fun isForegroundAllowed(packageName: String): Boolean =
+            synchronized(foregroundPackages) { foregroundPackages.contains(packageName) }
+
+        /**
+         * Registra los callbacks que siguen el ciclo de vida de las actividades.
+         *
+         * Se registran una sola vez y cubren automaticamente cualquier actividad
+         * nueva del proceso.
+         *
+         * @param context contexto de la aplicacion.
+         */
+        private fun registerLifecycleCallbacks(context: Context) {
+            if (lifecycleRegistered) return
+            val application = context as? Application ?: return
+            lifecycleRegistered = true
+            application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+                override fun onActivityResumed(activity: Activity) {
+                    if (!isForegroundAllowed(activity.packageName)) return
+                    val becameForeground = synchronized(resumedCounts) {
+                        val count = (resumedCounts[activity.packageName] ?: 0) + 1
+                        resumedCounts[activity.packageName] = count
+                        count == 1
+                    }
+                    if (becameForeground) service?.onForegroundPackage(activity.packageName)
+                }
+
+                override fun onActivityPaused(activity: Activity) {
+                    if (!isForegroundAllowed(activity.packageName)) return
+                    val wentBackground = synchronized(resumedCounts) {
+                        val count = (resumedCounts[activity.packageName] ?: 0) - 1
+                        if (count <= 0) {
+                            resumedCounts.remove(activity.packageName)
+                            true
+                        } else {
+                            resumedCounts[activity.packageName] = count
+                            false
+                        }
+                    }
+                    if (wentBackground) service?.onBackgroundPackage(activity.packageName)
+                }
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+                override fun onActivityStarted(activity: Activity) = Unit
+
+                override fun onActivityStopped(activity: Activity) = Unit
+
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            })
+        }
+
+        /**
          * Inicializa el contexto y la ruta de SQLite compartida con la app.
          *
          * @param context contexto de actividad o servicio.
@@ -93,6 +186,8 @@ class ParentalBridge private constructor() {
             val application = context.applicationContext
             appContext = application
             nativeSetDbPath(application.dataDir.absolutePath + "/mates.sqlite3")
+            allowForegroundPackage(application.packageName)
+            registerLifecycleCallbacks(application)
         }
 
         /**

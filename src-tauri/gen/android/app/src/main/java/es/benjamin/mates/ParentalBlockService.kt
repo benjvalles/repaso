@@ -10,7 +10,6 @@ import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -30,7 +29,6 @@ class ParentalBlockService : AccessibilityService() {
         private const val OWN_PACKAGE = "es.benjamin.mates"
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val TICK_MS = 5000L
-        private const val OWN_EVENT_GRACE_MS = 1500L
         private const val OVERLAY_SUPPRESS_MS = 4000L
     }
 
@@ -43,7 +41,6 @@ class ParentalBlockService : AccessibilityService() {
     private var homePackage: String? = null
     private var imePackage: String? = null
     private var imeVisible = false
-    private var ownEventGraceUntil = 0L
     private var suppressOverlay = false
     private var cachedEnabled = false
     private var cachedBlocked = false
@@ -74,7 +71,7 @@ class ParentalBlockService : AccessibilityService() {
         handler.post(ticker)
         handler.post {
             if (currentPackage == null) {
-                currentPackage = foregroundPackage()
+                currentPackage = usageForegroundPackage()
                 lastTick = System.currentTimeMillis()
             }
         }
@@ -92,8 +89,7 @@ class ParentalBlockService : AccessibilityService() {
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val packageName = event.packageName?.toString()
-        val eventTime = event.eventTime
-        handler.post { handleEvent(packageName, eventTime) }
+        handler.post { handleEvent(packageName) }
     }
 
     /**
@@ -124,10 +120,21 @@ class ParentalBlockService : AccessibilityService() {
      * Procesa un cambio de ventana en el hilo de trabajo.
      *
      * @param packageName paquete del evento, puede ser nulo o vacio.
-     * @param eventTime marca de tiempo del evento en uptimeMillis.
      */
-    private fun handleEvent(packageName: String?, eventTime: Long) {
-        val resolved = packageName?.takeIf { it.isNotEmpty() } ?: foregroundPackage() ?: return
+    private fun handleEvent(packageName: String?) {
+        val ownForeground = ParentalBridge.foregroundPackage()
+        if (ownForeground != null) {
+            // Mientras una app propia esta en primer plano, las ventanas
+            // transitorias de otros paquetes no cambian la app activa.
+            if (currentPackage != ownForeground) {
+                flushUsage()
+                currentPackage = ownForeground
+            }
+            lastTick = System.currentTimeMillis()
+            hideOverlay()
+            return
+        }
+        val resolved = packageName?.takeIf { it.isNotEmpty() } ?: usageForegroundPackage() ?: return
         if (resolved == imePackage) {
             if (!imeVisible) {
                 flushUsage()
@@ -140,10 +147,8 @@ class ParentalBlockService : AccessibilityService() {
         val wasImeVisible = imeVisible
         imeVisible = false
         if (wasImeVisible) lastTick = System.currentTimeMillis()
-        if (resolved == OWN_PACKAGE) {
-            // Los eventos del propio overlay no cambian la app que hay debajo.
-            if (overlay != null || eventTime < ownEventGraceUntil) return
-        }
+        // Los eventos del propio overlay no cambian la app que hay debajo.
+        if (resolved == OWN_PACKAGE) return
         if (resolved == currentPackage) return
         switchTo(resolved)
     }
@@ -163,7 +168,7 @@ class ParentalBlockService : AccessibilityService() {
      * Obtiene el paquete en primer plano a partir del ultimo evento de actividad
      * resumida del historial de uso.
      */
-    private fun foregroundPackage(): String? {
+    private fun usageForegroundPackage(): String? {
         val manager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
         val events = manager.queryEvents(now - 10 * 60_000, now)
@@ -187,6 +192,7 @@ class ParentalBlockService : AccessibilityService() {
     /**
      * Ejecuta el ciclo periodico: mide uso, comprueba el bloqueo y actualiza el overlay.
      *
+     * Si una app propia esta en primer plano, manda sobre cualquier otra ventana.
      * Si una ventana transitoria (System UI, overlay, teclado) dejo el paquete actual
      * desfasado, lo corrige con el historial de uso para no pausar la medicion.
      */
@@ -199,7 +205,17 @@ class ParentalBlockService : AccessibilityService() {
             hideOverlay()
             return
         }
-        val foreground = foregroundPackage()
+        val ownForeground = ParentalBridge.foregroundPackage()
+        if (ownForeground != null) {
+            if (currentPackage != ownForeground) {
+                flushUsage()
+                currentPackage = ownForeground
+            }
+            lastTick = now
+            hideOverlay()
+            return
+        }
+        val foreground = usageForegroundPackage()
         if (foreground != null && foreground != currentPackage) {
             switchTo(foreground)
             return
@@ -234,6 +250,7 @@ class ParentalBlockService : AccessibilityService() {
         lastTick = now
         if (seconds <= 0) return
         if (packageName == OWN_PACKAGE || packageName == SYSTEM_UI_PACKAGE) return
+        if (ParentalBridge.foregroundPackage() == packageName) return
         if (packageName == homePackage) return
         if (ParentalBridge.nativeIsPackageAllowed(packageName)) return
         if (!cachedEnabled || cachedBlocked) return
@@ -244,6 +261,10 @@ class ParentalBlockService : AccessibilityService() {
      * Muestra u oculta el overlay segun la app en primer plano y el estado de Rust.
      */
     private fun evaluate() {
+        if (ParentalBridge.foregroundPackage() != null) {
+            hideOverlay()
+            return
+        }
         if (suppressOverlay) {
             hideOverlay()
             return
@@ -286,7 +307,6 @@ class ParentalBlockService : AccessibilityService() {
         view.findViewById<View>(R.id.overlay_open_app).setOnClickListener { openMates() }
         windowManager.addView(view, params)
         overlay = view
-        ownEventGraceUntil = SystemClock.uptimeMillis() + OWN_EVENT_GRACE_MS
     }
 
     /**
@@ -309,12 +329,39 @@ class ParentalBlockService : AccessibilityService() {
     }
 
     /**
+     * Ajusta el paquete actual cuando una app propia pasa a primer plano.
+     *
+     * @param packageName paquete propio que acaba de pasar a primer plano.
+     */
+    fun onForegroundPackage(packageName: String) {
+        handler.post {
+            flushUsage()
+            currentPackage = packageName
+            lastTick = System.currentTimeMillis()
+            hideOverlay()
+        }
+    }
+
+    /**
+     * Limpia el paquete actual cuando una app propia deja el primer plano.
+     *
+     * @param packageName paquete propio que ha pasado a segundo plano.
+     */
+    fun onBackgroundPackage(packageName: String) {
+        handler.post {
+            if (currentPackage != packageName) return@post
+            currentPackage = null
+            lastTick = System.currentTimeMillis()
+            hideOverlay()
+        }
+    }
+
+    /**
      * Abre la app de Mates para pedir mas tiempo.
      */
     private fun openMates() {
         hideOverlay()
         suppressOverlay = true
-        ownEventGraceUntil = 0
         handler.postDelayed({ suppressOverlay = false }, OVERLAY_SUPPRESS_MS)
         val intent = packageManager.getLaunchIntentForPackage(OWN_PACKAGE) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
