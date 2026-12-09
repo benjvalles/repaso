@@ -31,7 +31,7 @@ Cancela ejecuciones previas del mismo grupo para evitar builds duplicados.
 
 **Pasos**:
 1. Checkout
-2. Crear `src-tauri/.env` con 3 variables desde GitHub Secrets
+2. Crear `.env` en la raíz con 3 variables desde GitHub Secrets
 3. Instalar dependencias Linux (solo ubuntu)
 4. Instalar pnpm (lee versión de `package.json`)
 5. Instalar Node.js 22
@@ -39,7 +39,7 @@ Cancela ejecuciones previas del mismo grupo para evitar builds duplicados.
 7. `pnpm install --frozen-lockfile`
 8. `pnpm check` (type-check)
 9. `pnpm tauri build`
-10. Upload artifact: `src-tauri/target/release/bundle/`
+10. Upload artifact: solo paquetes finales (`deb/*.deb`, `rpm/*.rpm`, `appimage/*.AppImage`, `msi/*.msi`, `nsis/*.exe`, `dmg/*.dmg`, `macos/*.app`). No subir los directorios intermedios (`Mates.AppDir`, carpetas descomprimidas de deb/rpm): solo eso deja el artefacto de Linux en ~95 MB en vez de ~210 MB.
 
 ### 2. `build-android` — Android APK
 
@@ -47,7 +47,7 @@ Cancela ejecuciones previas del mismo grupo para evitar builds duplicados.
 
 **Pasos**:
 1. Checkout
-2. Crear `src-tauri/.env` con 3 variables desde GitHub Secrets
+2. Crear `.env` en la raíz con 3 variables desde GitHub Secrets
 3. Decodificar keystore desde `ANDROID_KEYSTORE_BASE64` → `/tmp/keystore.jks`
 4. Instalar pnpm, Node.js 22, Rust stable
 5. Instalar JDK 17 (temurin) — **obligatorio** para sdkmanager
@@ -194,7 +194,7 @@ gh run watch
 
 | Artifact | Contenido |
 |----------|-----------|
-| `mates-ubuntu-22.04` | `.deb`, `.AppImage` |
+| `mates-ubuntu-22.04` | `.deb`, `.rpm`, `.AppImage` |
 | `mates-windows` | `.msi`, `.exe` (NSIS) |
 | `mates-macos` | `.dmg`, `.app` |
 | `mates-android` | `.apk` (aarch64) |

@@ -1128,17 +1128,136 @@ pub fn get_default_concept_for_subject(subject: Subject, year: u8) -> String {
     }
 }
 
-/// Evalua localmente una respuesta comparandola con la correcta usando normalizacion de texto y numerica.
+/// Convierte un caracter acentuado en su equivalente sin acento.
 ///
 /// # Argumentos
 ///
+/// * `c` - Caracter a convertir.
+///
+/// # Retorna
+///
+/// El caracter sin diacritico (la `ñ` se conserva).
+fn fold_accent(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        _ => c,
+    }
+}
+
+/// Extrae las alternativas incluidas en una respuesta correcta con formato "A (o B)".
+///
+/// # Argumentos
+///
+/// * `correct_answer` - Respuesta correcta con posible alternativa entre parentesis.
+///
+/// # Retorna
+///
+/// * `Vec<String>` con las alternativas adicionales (sin incluir la respuesta completa).
+fn alternative_answers(correct_answer: &str) -> Vec<String> {
+    let mut alternatives = Vec::new();
+
+    if let Some(start) = correct_answer.find("(o ") {
+        if let Some(end_offset) = correct_answer[start..].find(')') {
+            let end = start + end_offset;
+            let base = correct_answer[..start].trim();
+            let alternative = correct_answer[start + 3..end].trim();
+
+            if !base.is_empty() {
+                alternatives.push(base.to_string());
+            }
+            if !alternative.is_empty() {
+                alternatives.push(alternative.to_string());
+            }
+        }
+    }
+
+    alternatives
+}
+
+/// Comprueba si la respuesta del alumno coincide con una respuesta esperada.
+///
+/// Compara por texto normalizado (sin acentos ni puntuacion, conservando el orden
+/// de las palabras) y por valor numerico.
+///
+/// # Argumentos
+///
+/// * `expected` - Respuesta esperada (una de las posibles).
+/// * `student_answer` - Respuesta proporcionada por el estudiante.
+///
+/// # Retorna
+///
+/// * `true` si la respuesta del alumno se considera equivalente a la esperada.
+fn answers_match(expected: &str, student_answer: &str) -> bool {
+    let normalize = |s: &str| -> String {
+        s.trim().to_lowercase()
+            .replace(",", ".")
+            .replace(" ", "")
+    };
+
+    let normalized_expected = normalize(expected);
+    let normalized_student = normalize(student_answer);
+
+    if normalized_expected == normalized_student {
+        return true;
+    }
+
+    let normalize_folded = |s: &str| -> String {
+        s.to_lowercase()
+            .chars()
+            .map(fold_accent)
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    if normalize_folded(expected) == normalize_folded(student_answer) {
+        return true;
+    }
+
+    if let (Ok(expected_num), Ok(student_num)) = (
+        normalized_expected.parse::<f64>(),
+        normalized_student.parse::<f64>(),
+    ) {
+        return (expected_num - student_num).abs() < 0.001;
+    }
+
+    match (expected_numeric_result(expected), final_numeric_result(student_answer)) {
+        (Some(expected_num), Some(student_num)) => (expected_num - student_num).abs() < 0.001,
+        _ => false,
+    }
+}
+
+/// Evalua localmente una respuesta comparandola con la correcta usando normalizacion de texto y numerica.
+///
+/// Para asignaturas distintas de lengua española tambien se aceptan las alternativas
+/// incluidas en la respuesta correcta con formato "A (o B)".
+///
+/// # Argumentos
+///
+/// * `subject` - Asignatura de la sesion.
 /// * `correct_answer` - Respuesta correcta esperada.
 /// * `student_answer` - Respuesta proporcionada por el estudiante.
 ///
 /// # Retorna
 ///
 /// * `(bool, String)` donde el booleano indica acierto y el string contiene la retroalimentacion.
-pub fn evaluate_answer_local(correct_answer: &str, student_answer: &str) -> (bool, String) {
+pub fn evaluate_answer_local(subject: Subject, correct_answer: &str, student_answer: &str) -> (bool, String) {
+    let mut candidates = vec![correct_answer.to_string()];
+
+    if subject != Subject::LenguaEspanola {
+        candidates.extend(alternative_answers(correct_answer));
+    }
+
+    if candidates.iter().any(|candidate| answers_match(candidate, student_answer)) {
+        return (true, "¡Correcto! Bien hecho.".to_string());
+    }
+
     let normalize = |s: &str| -> String {
         s.trim().to_lowercase()
             .replace(",", ".")
@@ -1147,28 +1266,6 @@ pub fn evaluate_answer_local(correct_answer: &str, student_answer: &str) -> (boo
 
     let normalized_correct = normalize(correct_answer);
     let normalized_student = normalize(student_answer);
-
-    if normalized_correct == normalized_student {
-        return (true, "¡Correcto! Bien hecho.".to_string());
-    }
-
-    if let (Ok(correct_num), Ok(student_num)) = (
-        normalized_correct.parse::<f64>(),
-        normalized_student.parse::<f64>(),
-    ) {
-        if (correct_num - student_num).abs() < 0.001 {
-            return (true, "¡Correcto! Bien hecho.".to_string());
-        }
-    }
-
-    if let (Some(correct_num), Some(student_num)) = (
-        expected_numeric_result(correct_answer),
-        final_numeric_result(student_answer),
-    ) {
-        if (correct_num - student_num).abs() < 0.001 {
-            return (true, "¡Correcto! Bien hecho.".to_string());
-        }
-    }
 
     let feedback = match normalized_correct.parse::<f64>() {
         Ok(correct_num) => {

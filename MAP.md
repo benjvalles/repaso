@@ -452,12 +452,12 @@ Generar reporte + listar reportes.
 |---------|-------|-------------|
 | `main()` | 4 | Llama a `mates_lib::run()` |
 
-### `src-tauri/src/lib.rs` (2070 líneas)
+### `src-tauri/src/lib.rs` (2107 líneas)
 
 #### Struct `AppState` (línea 30)
 Campos: `db` (Mutex\<Connection\>), `adult_unlocked`, `llm_provider`, `llm_config`, `locale`, `baserow_client`, `cloud_session`, `email_client`.
 
-#### Comandos Tauri registrados (handler al final, línea 1995)
+#### Comandos Tauri registrados (handler al final, línea 2032)
 
 ##### lib.rs (55 comandos)
 | Comando | Línea | Descripción |
@@ -547,7 +547,7 @@ Campos: `db` (Mutex\<Connection\>), `adult_unlocked`, `llm_provider`, `llm_confi
 |---------|-------|-------------|
 | `generate_question_for_session()` | 1817 | Genera pregunta LLM y guarda en DB |
 | Tests | 1898 | Tests unitarios de `evaluate_answer_local` |
-| `run()` | 1930 | Punto de entrada Tauri (setup DB, LLM, cloud, handlers) |
+| `run()` | 1967 | Punto de entrada Tauri (setup DB, LLM, cloud, handlers) |
 
 ### `src-tauri/src/models.rs` (569 líneas)
 
@@ -629,7 +629,7 @@ Campos: `db` (Mutex\<Connection\>), `adult_unlocked`, `llm_provider`, `llm_confi
 | `LevelMode::from_db()` | 179 | Deserializa desde DB |
 | `HasAdultUnlocked` | 477 | Trait para acceso a `adult_unlocked` |
 
-### `src-tauri/src/helpers.rs` (1467 líneas)
+### `src-tauri/src/helpers.rs` (1564 líneas)
 
 | Función | Línea | Descripción |
 |---------|-------|-------------|
@@ -670,13 +670,16 @@ Campos: `db` (Mutex\<Connection\>), `adult_unlocked`, `llm_provider`, `llm_confi
 | `get_weakest_concept()` | 1070 | Concepto con peor rendimiento |
 | `get_default_concept_for_year()` | 1099 | Concepto por defecto según curso |
 | `get_default_concept_for_subject()` | 1121 | Concepto por asignatura y curso |
-| `evaluate_answer_local()` | 1141 | Evaluación local de respuesta |
-| `expected_numeric_result()` | 1200 | Extrae resultado numérico esperado |
-| `final_numeric_result()` | 1223 | Último número en respuesta alumno |
-| `extract_numbers()` | 1236 | Extrae todos los números de un texto |
-| `generate_default_explanation()` | 1278 | Explicación genérica (fallback) |
-| `get_concept_stats_for_profile()` | 1296 | Estadísticas por concepto desde DB |
-| Tests parentales | 1333 | Tests de bonus, reset y bloqueo |
+| `fold_accent()` | 1140 | Elimina diacríticos de un carácter (conserva `ñ`) |
+| `alternative_answers()` | 1160 | Extrae alternativas `A (o B)` de la respuesta correcta |
+| `answers_match()` | 1194 | Compara respuesta del alumno con la esperada (texto, sin acentos, numérica) |
+| `evaluate_answer_local()` | 1250 | Evaluación local de respuesta (alternativas solo fuera de Lengua) |
+| `expected_numeric_result()` | 1297 | Extrae resultado numérico esperado |
+| `final_numeric_result()` | 1320 | Último número en respuesta alumno |
+| `extract_numbers()` | 1333 | Extrae todos los números de un texto |
+| `generate_default_explanation()` | 1375 | Explicación genérica (fallback) |
+| `get_concept_stats_for_profile()` | 1393 | Estadísticas por concepto desde DB |
+| Tests parentales | 1429 | Tests de bonus, reset y bloqueo |
 
 ### `src-tauri/src/parental_android.rs` (259 líneas)
 Puente JNI entre Rust y Kotlin para el control parental.

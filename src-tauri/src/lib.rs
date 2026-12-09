@@ -610,8 +610,9 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
     let (is_correct, feedback, correct_answer, finished, profile, subject, bonus_granted) = {
         let db = state.db.lock().map_err(|_| "No se pudo acceder a la base de datos")?;
         let question = get_question_by_id(&db, &request.question_id)?;
+        let session = get_session_by_id(&db, &request.session_id)?;
 
-        let (is_correct, feedback) = evaluate_answer_local(&question.correct_answer, &request.answer);
+        let (is_correct, feedback) = evaluate_answer_local(session.subject, &question.correct_answer, &request.answer);
 
         let now = Utc::now().to_rfc3339();
         db.execute(
@@ -619,7 +620,6 @@ async fn submit_answer(request: SubmitAnswerRequest, state: State<'_, AppState>)
             params![request.answer, is_correct, feedback, now, request.time_spent_secs, now, request.question_id],
         ).map_err(|err| format!("No se pudo guardar la respuesta: {err}"))?;
 
-        let session = get_session_by_id(&db, &request.session_id)?;
         let new_answered = session.questions_answered + 1;
         let new_correct = session.correct_count + if is_correct { 1 } else { 0 };
         let new_index = session.current_question_index + 1;
@@ -1897,20 +1897,21 @@ async fn generate_question_for_session(
 #[cfg(test)]
 mod tests {
     use super::evaluate_answer_local;
+    use crate::models::Subject;
 
     #[test]
     fn acepta_respuesta_explicada_con_resultado_final_correcto() {
         let correct_answer = "44 manzanas (7 x 8 = 56 manzanas en total; 56 - 12 = 44 manzanas que le quedan)";
         let student_answer = "Lo primero es multiplicar 7 por 8 = 56 si regala 12 manzanas le tienes que quitar 12 a las 56 manzanas que el resultado es 44 manzanas le quedan";
 
-        let (is_correct, _) = evaluate_answer_local(correct_answer, student_answer);
+        let (is_correct, _) = evaluate_answer_local(Subject::Mates, correct_answer, student_answer);
 
         assert!(is_correct);
     }
 
     #[test]
     fn acepta_respuesta_con_unidades_cuando_el_resultado_coincide() {
-        let (is_correct, _) = evaluate_answer_local("44", "44 manzanas");
+        let (is_correct, _) = evaluate_answer_local(Subject::Mates, "44", "44 manzanas");
 
         assert!(is_correct);
     }
@@ -1920,7 +1921,43 @@ mod tests {
         let correct_answer = "44 manzanas (7 x 8 = 56 manzanas en total; 56 - 12 = 44 manzanas que le quedan)";
         let student_answer = "7 por 8 son 56 y si quita 12 creo que quedan 45 manzanas";
 
-        let (is_correct, _) = evaluate_answer_local(correct_answer, student_answer);
+        let (is_correct, _) = evaluate_answer_local(Subject::Mates, correct_answer, student_answer);
+
+        assert!(!is_correct);
+    }
+
+    #[test]
+    fn acepta_respuesta_sin_acentos() {
+        let (is_correct, _) = evaluate_answer_local(Subject::LenguaEspanola, "Leía", "Leia");
+
+        assert!(is_correct);
+    }
+
+    #[test]
+    fn no_acepta_palabras_en_distinto_orden() {
+        let (is_correct, _) =
+            evaluate_answer_local(Subject::LenguaEspanola, "el perro muerde al hombre", "el hombre muerde al perro");
+
+        assert!(!is_correct);
+    }
+
+    #[test]
+    fn acepta_alternativas_entre_parentesis_fuera_de_lengua() {
+        let (is_correct, _) = evaluate_answer_local(Subject::Naturales, "jugaban (o estaban jugando)", "estaban jugando");
+
+        assert!(is_correct);
+    }
+
+    #[test]
+    fn no_acepta_alternativas_entre_parentesis_en_lengua() {
+        let (is_correct, _) = evaluate_answer_local(Subject::LenguaEspanola, "jugaban (o estaban jugando)", "estaban jugando");
+
+        assert!(!is_correct);
+    }
+
+    #[test]
+    fn no_confunde_forma_simple_con_perifrasis() {
+        let (is_correct, _) = evaluate_answer_local(Subject::LenguaEspanola, "jugaban", "estaban jugando");
 
         assert!(!is_correct);
     }
