@@ -5,8 +5,8 @@
 El control parental es una funcion opcional y exclusiva de Android. El adulto activa un
 limite diario de uso desde la Zona adulta. Un `AccessibilityService` mide el tiempo de
 las apps no permitidas y, cuando se agota el limite, muestra un overlay de bloqueo sobre
-ellas. La app de Mates, las llamadas, el teclado y la interfaz del sistema no se
-bloquean.
+ellas. La app de Mates, las llamadas, el teclado, la interfaz del sistema y LibreLink
+(alarmas de glucosa) no se bloquean.
 
 El niño puede ganar tiempo extra completando una sesion de 10 preguntas y acertando mas
 de 5. El bonus es de 60 minutos si el tiempo ya estaba agotado y de 30 minutos si no.
@@ -75,8 +75,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 - [x] El servicio de accesibilidad mide el uso de apps no permitidas.
 - [x] El servicio procesa eventos, ticker y overlay en un hilo propio.
 - [x] El overlay se muestra sobre apps bloqueadas cuando el tiempo llega a cero.
-- [x] Mates, el dialer, el teclado y System UI estan permitidos; el launcher se bloquea
-      pero no consume tiempo.
+- [x] Mates, el dialer, el teclado, System UI y LibreLink estan permitidos; el launcher
+      se bloquea pero no consume tiempo.
 - [x] El overlay incluye un boton para abrir Mates y no muestra contador.
 - [x] El bonus se concede con 10 preguntas y mas de 5 aciertos.
 - [x] El bonus es de 60 minutos si estaba bloqueado y de 30 si no.
@@ -106,12 +106,13 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
    `remaining = daily_limit_minutes * 60 + bonus_seconds - used_seconds`, con minimo 0.
    `blocked = enabled && remaining == 0`.
 4. **Consumo**: solo descuentan tiempo las apps que no estan en la allowlist. Mates,
-   dialer, teclado, System UI y launcher no consumen.
+   dialer, teclado, System UI, LibreLink y launcher no consumen.
 5. **Allowlist**: `es.benjamin.mates`, `com.android.systemui`, el dialer por defecto
-   (`TelecomManager.getDefaultDialerPackage()`) y el teclado por defecto
-   (`Settings.Secure.DEFAULT_INPUT_METHOD`). La lista base esta en `ALLOWED_PACKAGES`
-   (`parental_android.rs`); para permitir otra app instalada basta con añadir su paquete
-   ahi. El launcher no esta en la allowlist de bloqueo, pero se excluye del consumo.
+   (`TelecomManager.getDefaultDialerPackage()`), el teclado por defecto
+   (`Settings.Secure.DEFAULT_INPUT_METHOD`) y `com.freestylelibre.app.es` (LibreLink).
+   La lista base esta en `ALLOWED_PACKAGES` (`parental_android.rs`); para permitir otra
+   app instalada basta con añadir su paquete ahi. El launcher no esta en la allowlist de
+   bloqueo, pero se excluye del consumo.
 6. **Teclado**: los eventos del IME se ignoran y el IME esta permitido. Mientras el
    teclado esta visible, el servicio pausa el consumo. Al cerrarse, reanuda la medición
    de la app de fondo.
@@ -159,7 +160,8 @@ El estado se guarda en SQLite y se sincroniza con Baserow mediante `user_config`
 4. Cada 5 segundos el servicio revisa el estado y actualiza el overlay.
 5. Si el tiempo llega a cero, se muestra el overlay sobre la app bloqueada.
 6. Si la pantalla se apaga, no se suma tiempo y se oculta el overlay.
-7. Si el niño cambia a Mates, el dialer, el teclado o System UI, el overlay se oculta.
+7. Si el niño cambia a Mates, el dialer, el teclado, System UI o LibreLink, el overlay
+   se oculta.
 8. Si Mates (u otra app propia registrada) pasa a primer plano, el ciclo de vida de
    la actividad lo notifica al servicio, que oculta el overlay de inmediato y deja de
    medir hasta que la app vuelve a segundo plano.
@@ -540,7 +542,7 @@ No hay tests de suma de uso, allowlist, permisos, comandos ni UI.
 - [x] Asistente de permisos.
 - [x] Boton de reinicio.
 - [x] Servicio de accesibilidad y overlay.
-- [x] Allowlist de Mates, dialer, teclado y System UI.
+- [x] Allowlist de Mates, dialer, teclado, System UI y LibreLink.
 - [x] Launcher bloqueado pero no contabilizado.
 - [x] Bonus de 60/30 minutos con 10 preguntas y mas de 5 aciertos.
 - [x] Reset diario perezoso con rueda a las 06:00 hora local.

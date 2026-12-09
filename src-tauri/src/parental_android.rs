@@ -22,8 +22,10 @@ use crate::models::ParentalPermissions;
 const APP_PACKAGE: &str = "es.benjamin.mates";
 /// Paquete de la interfaz del sistema: no se bloquea ni consume tiempo.
 const SYSTEM_UI_PACKAGE: &str = "com.android.systemui";
+/// LibreLink: app de alarmas de glucosa, no debe bloquearse ni consumir tiempo.
+const LIBRELINK_PACKAGE: &str = "com.freestylelibre.app.es";
 /// Paquetes permitidos siempre. Para permitir otra app instalada, añade su paquete aquí.
-const ALLOWED_PACKAGES: &[&str] = &[APP_PACKAGE, SYSTEM_UI_PACKAGE];
+const ALLOWED_PACKAGES: &[&str] = &[APP_PACKAGE, SYSTEM_UI_PACKAGE, LIBRELINK_PACKAGE];
 /// Ruta de la base de datos SQLite compartida con la app.
 static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
 /// JVM cacheada para llamar a Kotlin desde comandos Tauri.
